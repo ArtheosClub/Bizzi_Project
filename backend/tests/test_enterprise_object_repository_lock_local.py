@@ -267,11 +267,11 @@ def engine():
             "bizzi_test", "bizzi"
         )
         revisions = connection.execute(text("SELECT version_num FROM alembic_version"))
-        assert revisions.scalars().all() == ["adw02_02"]
-        from app.models import AgentDefinition, Task, WorkspaceMembership
+        assert revisions.scalars().all() == ["wp18_01"]
+        from app.models import AgentDefinition, Event, Task, WorkspaceMembership
 
         for model in (User, Workspace, EnterpriseObject, WorkspaceMembership,
-                      AuditRecord, Task, AgentDefinition):
+                      AuditRecord, Task, AgentDefinition, Event):
             assert connection.scalar(select(func.count()).select_from(model)) == 0
     yield engine
     engine.dispose()
@@ -298,11 +298,11 @@ def _durable_record(directory_variable, name, value):
 
 
 def _verify_lock_fixture(session, user_id, workspace_id, object_id):
-    from app.models import AgentDefinition, Task, WorkspaceMembership
+    from app.models import AgentDefinition, Event, Task, WorkspaceMembership
 
     require_session(session)
     models = [User, Workspace, EnterpriseObject, WorkspaceMembership, AuditRecord,
-              Task, AgentDefinition]
+              Task, AgentDefinition, Event]
     counts = {model.__tablename__: session.scalar(select(func.count()).select_from(model))
               for model in models}
     expected = {model.__tablename__: int(model in (User, Workspace, EnterpriseObject))
