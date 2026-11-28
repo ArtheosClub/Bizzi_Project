@@ -48,7 +48,7 @@ the pre-coding plan and carry the answers into the PR description.** An
 unwritten check is unprovable a month later, and "I considered it" is not
 evidence that it was considered.
 
-1. Does the implementation fully comply with D01–D10
+1. Does the implementation violate any decision in D01–D10
    (`00_ARCHITECTURE/01_DOMAIN/`)?
 2. Does it introduce any new domain concept?
 3. Does it collapse any orthogonal dimensions defined by D07?
