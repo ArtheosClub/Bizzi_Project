@@ -6,7 +6,7 @@ What it changes: Adds push-main context to ci_test/ci_compose and defines rollou
 Affected modules: policy guard, CI reporter, compose collector, workflow.
 Affected Work Packages: CI/governance for bounded WP16/WP19/WP15/WP23.
 
-- Status: Accepted
+- Status: Accepted — PR-head clause superseded by ADR-0020
 - Date: 2026-10-15
 - Deciders: Project Owner, recorded MAINCI-A.
 - Governance level: L3 / A7.

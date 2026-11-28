@@ -74,7 +74,7 @@ def _require_ci_context(context: CIContext | None, job: str = "backend") -> None
     pr = (
         context.event == "pull_request"
         and context.base_ref == "main"
-        and context.head_ref == "feat/wp15-bounded-task-service"
+        and re.fullmatch(r"feat/wp[0-9]{2}[a-z]?-[a-z0-9-]+", context.head_ref) is not None
         and context.head_repository == context.repository
         and re.fullmatch(r"refs/pull/[1-9][0-9]*/merge", context.ref) is not None
         and all(value == "" for value in (

@@ -36,10 +36,32 @@ CI_VALUES = (
     "ArtheosClub/Bizzi_Project", "ArtheosClub",
     "ArtheosClub/Bizzi_Project/.github/workflows/backend-ci.yml@refs/pull/1/merge",
     "backend", "pull_request", "refs/pull/1/merge", "main",
-    "feat/wp15-bounded-task-service", "ArtheosClub/Bizzi_Project",
+    "feat/wp18-event-core", "ArtheosClub/Bizzi_Project",
     "a" * 40, "a" * 40, "true", "github-hosted",
 )
 
+
+PR_HEAD_CASES = (
+    ("feat/wp18-event-core", True),
+    ("feat/wp15-bounded-task-service", True),
+    ("feat/wp08a-fix-2", True),
+    ("ci/adr-0020-pr-head-admission", False),
+    ("feat/wp8-event-core", False),
+    ("feat/wp180-event-core", False),
+    ("feat/wp18ab-event-core", False),
+    ("feat/wp18-", False),
+    ("feat/wp18-Event", False),
+    ("feat/wp18-event_core", False),
+    ("feat/wp18-event/core", False),
+)
+
+PR_CONTEXT_REFUSALS = (
+    ("BIZZI_EVENT_HEAD_REPOSITORY", "fork/Bizzi_Project"),
+    ("GITHUB_BASE_REF", "develop"),
+    ("BIZZI_CHECKOUT_SHA", "b" * 40),
+    ("BIZZI_PUSH_AFTER", "a" * 40),
+    ("BIZZI_PR_HEAD_SHA", ""),
+)
 
 
 def install_ci_environment(monkeypatch, values):
@@ -182,3 +204,27 @@ def test_pr_fixture_isolated_from_inherited_main_push(monkeypatch, profile, job)
     env["GITHUB_JOB"] = job
     install_ci_environment(monkeypatch, env)
     assert resolve_policy(profile).context.event == "pull_request"
+
+
+@pytest.mark.parametrize("head,admitted", PR_HEAD_CASES)
+def test_pr_head_uses_adr0020_pattern(monkeypatch, head, admitted):
+    from app.core.preproduction_guard import resolve_policy
+
+    env = dict(zip(CI_NAMES, CI_VALUES, strict=True))
+    env["GITHUB_HEAD_REF"] = head
+    install_ci_environment(monkeypatch, env)
+    if admitted:
+        assert resolve_policy("ci_test").context.head_ref == head
+    else:
+        with pytest.raises(ScopeViolationError):
+            resolve_policy("ci_test")
+
+
+@pytest.mark.parametrize("key,value", PR_CONTEXT_REFUSALS)
+def test_wp_pr_still_requires_exact_hosted_context(monkeypatch, key, value):
+    from app.core.preproduction_guard import resolve_policy
+
+    install_ci_environment(monkeypatch, dict(zip(CI_NAMES, CI_VALUES, strict=True)))
+    monkeypatch.setenv(key, value)
+    with pytest.raises(ScopeViolationError):
+        resolve_policy("ci_test")
