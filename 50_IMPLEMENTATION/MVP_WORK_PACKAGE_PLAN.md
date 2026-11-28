@@ -251,7 +251,7 @@ Default status for all packages in this version: `Planned`.
 | WP15 | Task Model and Lifecycle | P0 | WP13 | WP23–WP32 | A-04 schema plus separately recorded create-only synthetic implementation; see publication amendment A-14; A-13 not approved |
 | WP16 | Minimal Identity and Authentication | P0 | WP09 | WP17, WP23, WP29 | One authenticated human user and service/agent identities supported — see Amendment A-03 |
 | WP17 | Role and Permission Checks | P1 | WP14, WP16 | WP27, WP29 | Basic RBAC for user, agent, reviewer, approver |
-| WP18 | Event Model and Persistence | P0 | WP08, WP13 | WP21, WP30, WP34 | Events stored with trace ID, correlation ID, type, source, timestamp |
+| WP18 | Event Model and Persistence 🟡 | P0 | WP08, WP13, WP15, WP19, ADW-07 Block 5 (approved) | WP21, WP30, WP34 | A-15 minimal MVP Event core: same-transaction Task mutation, AuditRecord and Event, with workspace-scoped ordered reads. See the [WP18 acceptance criteria](IMPLEMENTATION_BACKLOG.md#wp18-a15). |
 | WP19 | AuditRecord Model | P0 | WP13, WP16 | WP30, WP36 | High-impact actions create immutable audit records — see Amendments A-09, A-11 |
 | WP20 | ContextPackage Model | P0 | WP13, WP15 | WP25, WP27 | Context package stores sources, constraints, confidence, expiry — see Amendment A-06 |
 | WP21 | RuntimeSession Model | P1 | WP14, WP15, WP18 | WP27, WP31 | Session lifecycle and links to task, agent, context implemented |
@@ -286,6 +286,7 @@ expected to fall on the same calendar date.
 | A-12 | WP13 | 2026-09-24 | **Approved** | Restores to WP13's Deliverables the audited-service half that A-02 deferred while `AuditService` did not exist, and narrows the Acceptance Criteria from the unqualified `CRUD works` to a bounded operation set. Records a bounded deferral of ADR-0005's post-commit `RuntimeEvent` emission. Wording being widened (`IMPLEMENTATION_BACKLOG.md`, as amended by A-02): *"EnterpriseObject model, migration."* |
 | A-13 | WP15, WP13 | — | **Not approved; deferred** | Adds bounded Task create/archive/unarchive and scoped repository without schema changes; common internal-use import gate for both Task and EnterpriseObject service/repository pairs; records retained D07 limitations, R9 exclusion and WP15-specific RuntimeEvent deferral. No production integration authority. The approval attribution was erroneous and is withdrawn. Original wording (`MVP_WORK_PACKAGE_PLAN.md`, WP15 row): *"Task states, owner, priority, source object, timestamps implemented — see Amendment A-04"*. |
 | A-14 | WP13, WP15, WP16, WP19, WP23 | 2026-10-11 | **Exact-byte adoption recorded separately** | Current bounded synthetic disposition; A-13 remains unapproved, A-12 unchanged; publication authority is the Owner register/write record, not the historical proposal. |
+| A-15 | WP18 | 2026-11-28 | **Approved** | Readiness and scope correction under ADW-07 Block 5 ([approved decision](../00_ARCHITECTURE/07_AUDIT/ADW07_BLOCK5_MINIMAL_MVP_EVENT_RECORD_DECISION.md), 2026-11-28). WP18 `🔴` → `🟡`, narrowed to a **minimal MVP Event core** (see WP18 in IMPLEMENTATION_BACKLOG.md). Unblock DoD item "ADW-07 is completed and approved" replaced by "ADW-07 Block 5 approved". Goal no longer includes trace ID; correlation = Task; source = subject. Emission from existing services is excluded and requires a separate decision. Original wording (`IMPLEMENTATION_BACKLOG.md`): Goal *"events stored with trace ID, correlation ID, type, source, timestamp"*; DoD for unblock *"ADW-07 is completed and approved. / Event semantics and field shape have an approved source. / WP18 receives a subsequent schema-scope amendment. / Only then may model/migration/tests begin."* |
 
 **A-01 rationale.** WP13's original criteria were written before D07
 (`D07_STATE_SEMANTICS.md`) was approved and closed on 2026-07-22. D07 §6
@@ -1071,6 +1072,42 @@ Authority is the independent Owner records, not historical A-13:
 Current import-matrix authority: external adopted record-5 amendment 3 source
 `workflow_BIZZI/2026-10_adw02/CODEX_DRAFT_RECORD_5_AMENDMENT_3_WP23_IMPORT_MATRIX_2026-10-05_rev2.md`,
 SHA-256 `0e04a7ac047aca46f88084520b947daffb47c2b26ea7838827d962524ac6ec29`. This source, not A-13, admits the intake consumer.
+
+### A-15 — WP18 minimal MVP Event core
+
+**A-15 rationale.** ADW-07 Block 5 supplies the approved Event semantics and
+field shape required to unblock WP18. ADW-07 stays OPEN with Blocks 1–5
+approved. A-15 supersedes the A-05 unblock criterion for this bounded
+core and records the schema-scope amendment. WP18 advances to 🟡 under
+the normal Definition of Ready and implementation cycle. The A-05 record
+is retained as the historical decision.
+
+The binding scope is the WP18 entry in
+[IMPLEMENTATION_BACKLOG.md](IMPLEMENTATION_BACKLOG.md): Task-only
+enablement, the closed Event taxonomy, workspace scope, and same-transaction
+persistence with the business mutation and its AuditRecord. Production
+emission from WP15/WP23, API, UI, and RuntimeEventService/publication
+remain outside A-15.
+
+### Amendment Approval Record (A-15)
+
+```text
+Decision: Approved (A-15)
+Decider: Andrew (Project Owner)
+Decision Date: 2026-11-28
+Approved Commit or PR: PR #59 (docs/wp18-a15-2026-11-28)
+```
+
+- Decision: Approved by the Project Owner on 2026-11-28 (Europe/Sofia),
+  Р-7, verbatim «7 да», effective on Q-021 DIFF CHECK PASS.
+- Approved scope: `workflow_BIZZI/2026-11-26_audit/DRAFT_WP18_AMENDMENT_A15_2026-11-28_rev2.md`,
+  SHA-256 `3a9fcb7f2a67a3613102357953a29fb6fe81f39ada33a1c568e13e359c42e0cb`.
+- Decision packet: `workflow_BIZZI/queue/OWNER_PACKET_2026-11-28_C.md`,
+  SHA-256 `f1808c329bd4f435a2aa36f409e955da34c2e97a10b9205ce9f049b37361253a`.
+- Owner answer: `workflow_BIZZI/queue/OWNER_ANSWER_2026-11-28_C.md`,
+  SHA-256 `c62e62207401f49564a42df0cd1802752b10510c8d88941bf859723cac62f47e`.
+- Condition check: `workflow_BIZZI/queue/reports/Q-021/CHECK_A15_REV1_REV2_DIFF_CODEX.md`,
+  SHA-256 `63b8d0d587deceec9955fd169f387ef1d71580ba670fe5e8db76e1802b4ecacd`.
 
 ## Gate D — First Vertical Slice
 
