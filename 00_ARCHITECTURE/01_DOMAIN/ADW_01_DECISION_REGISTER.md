@@ -213,6 +213,8 @@ D07 may be changed only by an explicit Class A architecture decision that preser
 
 ### Decision
 
+**Amendment pointer:** The original eleven-row decision follows. The current twelve-row set includes [D09 amendment A1 — R12](D09_A1_RUNTIME_SESSION_EXECUTES_UNDER_AGENT_DEFINITION.md).
+
 > Bizzi defines exactly eleven canonical relationships among Enterprise Object, Actor, Work Item, Decision, Business Operation, and Runtime Session, each with an explicit category, ownership assignment, reference direction, cardinality, and mutation authority.
 >
 > No relationship among these six concepts transfers ownership, grants cross-aggregate mutation authority, or creates a universal super-aggregate. Business Operation coordinates and references; it does not own. Decision governs; it does not execute. Runtime Session executes; it never becomes the authoritative source of another concept's state. Work Item coordinates Task/Case/Project by type-membership, not by ownership. Actor is attributed to governed actions via Provenance; its identity is owned only by itself.
@@ -220,6 +222,12 @@ D07 may be changed only by an explicit Class A architecture decision that preser
 > The inverse view of every relationship is a derived projection of one authoritative forward assertion, never an independent fact. Enterprise Object must never carry an authoritative back-reference collection of everything that references it.
 >
 > Ten relationship shapes are constitutionally prohibited, each a direct consequence of an already-approved D01–D08 decision. Consistency is enforced at creation time through endpoint and authority-basis validation, never through retroactive rewriting of historical record.
+
+### Amendment A1 — R12
+
+| Date | Status | Canonical decision |
+|---|---|---|
+| 2026-11-28 | APPROVED — Class A | [Runtime Session executes under AgentDefinition](D09_A1_RUNTIME_SESSION_EXECUTES_UNDER_AGENT_DEFINITION.md) |
 
 ### Approved sub-decisions
 

@@ -4,6 +4,7 @@
 **Document ID:** ARCH-DOMAIN-D09
 **Version:** 1.0
 **Status:** APPROVED — CLOSED
+**Amended by:** [D09 amendment A1 — R12](D09_A1_RUNTIME_SESSION_EXECUTES_UNDER_AGENT_DEFINITION.md)
 **Decision class:** Class A — Constitutional
 **Workshop:** ADW-01 — Core Domain Semantics
 **Owner:** Project Owner
