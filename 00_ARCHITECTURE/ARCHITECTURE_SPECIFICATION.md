@@ -241,7 +241,7 @@ D06 establishes `Decision + Business Operation` as the primary domain constructi
 
 D07 establishes the binding Bizzi State Constitution. Its canonical specification is `00_ARCHITECTURE/01_DOMAIN/D07_STATE_SEMANTICS.md`.
 
-D09 establishes the binding Bizzi Relationship Constitution. Its canonical specification is `00_ARCHITECTURE/01_DOMAIN/D09_RELATIONSHIP_MODEL.md`.
+D09 establishes the binding Bizzi Relationship Constitution. Its canonical specification is the [original D09 Relationship Model](01_DOMAIN/D09_RELATIONSHIP_MODEL.md) together with [D09 amendment A1 — R12](01_DOMAIN/D09_A1_RUNTIME_SESSION_EXECUTES_UNDER_AGENT_DEFINITION.md).
 
 D10 establishes the binding Bizzi Historical Integrity Constitution. Its canonical specification is `00_ARCHITECTURE/01_DOMAIN/D10_DELETION_AND_SUPERSESSION.md`. ADW-01's decision set (D01–D10) is complete.
 
@@ -349,7 +349,7 @@ ADW-01 decision-level status: COMPLETE (D01-D10 all APPROVED)
 D06: APPROVED — CLOSED
 D07: APPROVED — CLOSED
 D08: APPROVED
-D09: APPROVED — CLOSED
+D09: APPROVED — CLOSED, with approved Class A amendment A1 (R12)
 D10: APPROVED — CLOSED
 
 Architecture Baseline governance activation: IN PROGRESS, per the

@@ -176,7 +176,7 @@ Work Item is a shared domain contract and coordination abstraction, not one univ
 **Closure date:** 2026-07-23  
 **Canonical decision:** `D09_RELATIONSHIP_MODEL.md`
 
-D09 establishes the Bizzi Relationship Constitution: eleven canonical relationships among Enterprise Object, Actor, Work Item, Decision, Business Operation, and Runtime Session, each with an explicit category, ownership assignment, reference direction, cardinality, and mutation authority. No relationship among these six concepts transfers ownership, grants cross-aggregate mutation authority, or creates a universal super-aggregate. The inverse view of every relationship is a derived projection of one authoritative forward assertion, never an independent fact.
+D09 and [amendment A1 — R12](D09_A1_RUNTIME_SESSION_EXECUTES_UNDER_AGENT_DEFINITION.md) establish the Bizzi Relationship Constitution: twelve canonical relationships among Enterprise Object, Actor, Work Item, Decision, Business Operation, and Runtime Session, each with an explicit category, ownership assignment, reference direction, cardinality, and mutation authority. No relationship among these six concepts transfers ownership, grants cross-aggregate mutation authority, or creates a universal super-aggregate. The inverse view of every relationship is a derived projection of one authoritative forward assertion, never an independent fact.
 
 ### D10 — Deletion and Supersession
 
