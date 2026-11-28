@@ -466,113 +466,110 @@ The agent-side WP17 deferral applies only to N because N uses no agent actor, pr
 
 This is not WP17 delivery or permission to implement agent authorization. Human-side WP17 requirements are unchanged. N has no domain reads/writes and no run authority.
 
-## WP18 — Event Model and Persistence 🔴
+<a id="wp18-a15"></a>
 
-Blocked by Amendment A-05 (`MVP_WORK_PACKAGE_PLAN.md` § Gate C —
-Amendments; approved 2026-08-05 by Project Owner). Not a field-list
-narrowing like A-02/A-04 — there is no approved field set to narrow to.
+## WP18 — Event Model and Persistence 🟡
 
-- **Goal**: events stored with trace ID, correlation ID, type, source,
-  timestamp — **none of these five fields has an approved source in
-  D01–D10 or any ADW.** `D07_STATE_SEMANTICS.md` mentions only "Event
-  Delivery State" as technical messaging infrastructure, unrelated to
-  this entity's persisted fields. `00_ARCHITECTURE/01_DOMAIN/` has zero
-  hits for "trace id" or "correlation id". `docs/c4/C3_COMPONENT.md`'s
-  own Source column cites `MVP_WORK_PACKAGE_PLAN.md` for this field
-  list — it quotes the WP plan rather than grounding it, the same
-  circularity the Task Domain Review found for `priority`. **This is one
-  of six confirmed source-attribution discrepancies identified as of
-  2026-08-08** — enumerated here so the count doesn't need re-deriving
-  and stays checkable rather than trusted:
-  1. `C3_COMPONENT.md` → `MVP_WORK_PACKAGE_PLAN.md` (this entry's Event
-     field list, circular).
-  2. GC-002 → `D09_RELATIONSHIP_MODEL.md`, for `Event`→`Task`/source
-     (corrected 2026-08-05).
-  3. WP20's field list → `PRE-CODING-BRIEF.md` §5.2, which doesn't
-     actually contain it.
-  4. GC-002 → `D09_RELATIONSHIP_MODEL.md`, for `AuditRecord`→aggregate
-     (corrected 2026-08-06).
-  5. GC-002 → `D09_RELATIONSHIP_MODEL.md`, for `ContextPackage`→`Task`
-     (corrected 2026-08-06).
-  6. `DECISION_0002` → D09 §5.8, for a "Relationship Context"/
-     `ContextPackage` naming-coincidence finding: the cited §5.8 does
-     not exist in the current D09 or its available iteration drafts;
-     the historical finding may still be valid, but its cited basis is
-     unverifiable from the current repository corpus (found 2026-08-08
-     while drafting A-06).
+Scope and readiness are governed by approved A-15, recorded in
+[MVP_WORK_PACKAGE_PLAN.md](MVP_WORK_PACKAGE_PLAN.md) under Gate C.
+The prior A-05 backlog entry, including the six source-attribution
+findings, is retained in the [pre-A-15 revision](https://github.com/ArtheosClub/Bizzi_Project/blob/9a658b4e94eb5dcd0dd616dd9b91104e1a844efd/50_IMPLEMENTATION/IMPLEMENTATION_BACKLOG.md#L469).
 
-  Three of the six sit inside one paragraph of one document (GC-002's
-  governance note), where the pattern concentrated. Citations made by
-  plausibility rather than verification; worth checking whenever a WP's
-  stated source is relied on.
+- **Goal**: Domain Events stored with workspace, type from the approved closed list, Task correlation, subject reference, recorded time and order (ADW-07 Block 5 §4).
+- **Dependencies**: WP08, WP13, WP15 (Task table, the only kind enabled now), WP19 (AuditService pattern and transaction model); [ADW-07 Block 5](../00_ARCHITECTURE/07_AUDIT/ADW07_BLOCK5_MINIMAL_MVP_EVENT_RECORD_DECISION.md) (APPROVED). ADW-07 is OPEN with Blocks 1–5 approved.
+- **Deliverables**: minimal MVP Event core, specified below.
+- **Definition of Done for unblock**: (1) ADW-07 Block 5 approved — met; (2) Event semantics and field shape have an approved source — met by Block 5 §4–§5; (3) A-15 schema-scope amendment — approved 2026-11-28; (4) model/migration/tests may begin after A-15 approval and the normal Definition of Ready checks.
+- **Estimated Complexity**: M (historical estimate, pending re-estimate for the bounded scope).
+- **Risk**: High — Critical Path. The workspace, linkage, atomicity and persistence gates apply.
+- **Owner**: Engineering, within the scope approved by the Project Owner.
 
-  Instance 6 is a different kind from the first five: the first five
-  involve circular grounding or attribution to an existing source that
-  does not support the stated claim. Instance 6 instead cites a section
-  that does not exist in the current architecture corpus —
-  `00_ARCHITECTURE/01_DOMAIN/D09_RELATIONSHIP_MODEL.md` has no numbered
-  subsections under §5 at all, and the only §5.8 anywhere in
-  `01_DOMAIN/` belongs to a different document,
-  `D10_DELETION_AND_SUPERSESSION.md` (§5.8, Deprecation — unrelated). An
-  adjacent, unverifiable citation sits next to it in the same source
-  document: D09 §5 itself cites "Iteration 0.1 §5.7," a document not
-  present anywhere in this repo, so its content cannot be checked either
-  way. Noted here alongside instance 6 rather than counted as a seventh,
-  since the absence of the cited document is absence of evidence, not
-  evidence of a further discrepancy.
+### Deliverables — minimal MVP Event core
 
-  Not corrected here or by A-06: `DECISION_0002` is a Tier 0 governance
-  document; the row may be historically accurate against a version of
-  D09 that no longer exists, and resolving that is outside this WP's and
-  this amendment's scope. Recorded as a finding, not applied as a fix.
-- **Dependencies**: WP08, WP13; **ADW-07 (Events, Audit, and Provenance —
-  blocking dependency, not yet written)**. `00_ARCHITECTURE/07_AUDIT/`
-  does not exist as a directory — ADW-07 is wholly undrafted, not
-  partially.
-- **Deliverables**: **BLOCKED pending ADW-07.** No `Event` model,
-  migration, repository, service, API, or field list is authorized until
-  event semantics, correlation, provenance, relationships, and
-  sensitive-data rules are defined. (The prior wording's
-  "model/repository/service" deliverable was also premature scope of the
-  kind A-02/A-04 already corrected elsewhere — noted in passing; it is
-  not the point of this amendment.)
-- **Relationship to Task/EnterpriseObject**: not resolved by any approved
-  source. GC-002 (`50_IMPLEMENTATION/GATE_C_ARCHITECTURE_DECISION_PROPOSALS.md`)
-  remains an unapproved proposal; its governance note was corrected
-  (2026-08-05, then 2026-08-06) to remove three false D09 citations —
-  `Event`→`Task`/source, `AuditRecord`→aggregate, and
-  `ContextPackage`→`Task` were each incorrectly attributed to D09, which
-  scopes to six other concepts (Enterprise Object, Actor, Work Item,
-  Decision, Business Operation, Runtime Session) and mentions none of the
-  three. Only `RuntimeSession`→`Task` is actually D09-governed (R4 + R5).
-  Fixing the citation did not resolve the underlying gap: `Event`'s
-  relationship to Task/source still has no approved source anywhere.
-- **Definition of Done for unblock**:
-  - ADW-07 is completed and approved.
-  - Event semantics and field shape have an approved source.
-  - WP18 receives a subsequent schema-scope amendment.
-  - Only then may model/migration/tests begin.
-- **Acceptance Criteria**: not determinable until the above unblock
-  sequence completes.
-- **Estimated Complexity**: M (pending re-estimate once ADW-07 defines
-  actual scope).
-- **Risk**: High — blocked on an unwritten domain workshop, same class as
-  WP14/ADW-05.
-- **Owner**: Project Owner (ADW-07), then Engineering.
+1. **Model `Event`** with exactly the Block 5 §4 fields:
 
-ADW-07 must define, at minimum:
-- Event identity and semantics
-- the distinction between Event, AuditRecord, and delivery state
-- correlation and causation semantics
-- source/provenance representation
-- Event relationships to Task, EnterpriseObject, Business Operation,
-  RuntimeSession, and Actor
-- occurred/recorded/published/delivered time semantics
-- immutability, retention, and sensitive-data rules
+| field | physical choice (engineering, approved here) |
+|---|---|
+| `id` | UUID primary key |
+| `sequence` | BIGINT, database-generated identity, unique, not null |
+| `workspace_id` | UUID, not null, FK `workspaces.id`, no `ON DELETE` (A-11-CLAR-01 convention), indexed |
+| `event_type` | VARCHAR, not null, CHECK in the 12 approved types |
+| `task_id` | UUID, not null, FK `tasks.id`, no `ON DELETE` (`NO ACTION`; blocks no permitted deletion, Block 5 §4 / D10 §12) |
+| `subject_kind` | VARCHAR, not null, CHECK in {Task, RuntimeSession, Result, Decision}; CHECK that `subject_kind` matches the kind fixed for `event_type` |
+| `subject_id` | UUID, not null, **no FK** (Block 5 E5a) |
+| `recorded_at` | TIMESTAMPTZ, not null, server default = transaction start time (`now()` in PostgreSQL), Block 5 E6 |
 
-(Detailed diagnostic questions for the ADW-07 working session are kept in
-`handover.md`, not here — this entry stays a scope record, not a
-workshop draft.)
+No `updated_at`, no payload, no actor, no trace/correlation/causation id. Index `(workspace_id, task_id, recorded_at, sequence)`.
+
+2. **Migration** for the table, clean upgrade and downgrade against an empty database.
+3. **Append-only repository**: `insert` and a workspace-scoped `list_for_task(workspace_id, task_id)` ordered by `(recorded_at, sequence)`. No update or delete method.
+4. **Minimal `EventService.record(session, *, event_type, subject, task, workspace_id)`**, following the `AuditService.record` validation pattern:
+   - `workspace_id` is **required** and comes from the trusted owning-mutation context of the admitted entry point; missing context or any mismatch is refused; it is a confirmation, never an override of object state (W1);
+   - `subject` and `task` must be of the exact enabled ORM kind, carry persisted IDs, and be persistent instances loaded or flushed in the **same** caller session and transaction; detached, cross-session, deleted or scheduled-for-deletion instances are refused (W1);
+   - derives `subject_kind`, `subject_id`, `task_id` from those instances, never from caller values; requires `subject.workspace_id == task.workspace_id == workspace_id` (Inv. 4);
+   - refuses: unknown type; type whose kind is not enabled; kind ≠ kind fixed for the type; subject not belonging to `task` (for kind Task: same identity and workspace) (Inv. 10, E5a cond. 3);
+   - runs in the caller's open transaction and **never commits or rolls back**. The controlling owning-service transaction lets every refusal or other failure escape its transaction boundary, or explicitly rolls back the whole transaction; a refusal must never be swallowed in a way that lets the transaction commit (W2).
+   - internal reads (`list_for_task`) require a workspace scope (W1).
+5. **Enabled kinds now: Task only.** Binding enablement rule: a kind is enabled only when (i) its table exists, **and** (ii) accepted D5 / Q2-ST authority makes it an AuditRecord kind, **and** (iii) a WP amendment schedules enabling it (Block 5 E5a cond. 2 and change path). Enabled types now: `task.created`, `task.completed`, `task.cancelled`. The database CHECK fixes the twelve-type taxonomy and the exact type→kind pairs; the service enforces current enablement. A CHECK alone proves neither existence, scoping nor enabled-kind authority.
+6. **Tests** (W3; separate assertions):
+   - DB: every out-of-catalog `event_type`/`subject_kind` and every wrong type→kind pair rejected (adversarial combinations); not-null; no `updated_at` column;
+   - service: the nine structurally valid but disabled types refused; missing/mismatched workspace, cross-workspace subject or task, cross-task subject, unpersisted, detached, cross-session and deleted references refused;
+   - atomicity, through the real owning transaction boundary: zero persisted changes to Task, AuditRecord and Event on (a) guard refusal, (b) Event flush failure, (c) failure after the Event write;
+   - real PostgreSQL: all Events of one transaction share one `recorded_at` = transaction start; `sequence` follows insertion (fact) order; reads return `(recorded_at, sequence)` order within one Workspace and Task; gaplessness is **not** asserted;
+   - repository exposes no update/delete; reads require workspace scope; `sequence` appears in no public return contract;
+   - migration upgrade/downgrade run only against the disposable clean test database; no production or history-destructive downgrade is admitted.
+   - The acceptance transaction is a controlled test caller using the existing `AuditService` and `Task`; no production call site is added.
+
+**Not in scope**: API or read endpoint; Command Center/timeline UI (WP33/WP34); `RuntimeEventService` and any publication/outbox (Block 5 E2-D; ADR-0005 and A-12/A-14 deferrals unchanged); emission from existing services (separate decision below); RuntimeSession/Result/Decision kinds; actor attribution (ADW-02); trace IDs (WP67).
+
+**Audit note**: writing an Event is part of the recording of a business mutation, not a business state change of its own; it needs no separate AuditRecord. The business mutation keeps its ADR-0005 audit in the same transaction.
+
+### A-15 STOP triggers
+
+Halt and escalate if any of these appears: wrong or absent workspace scope; wrong Task/subject linkage; a valid-but-disabled Event produced; caller-controlled ordering fields or cross-tenant exposure of `sequence`; business mutation, AuditRecord and Event not committed or failed together; any production caller/emitter or schema growth outside the deliverables allowlist above; clean-migration failure; any attempt to weaken or skip required tests. Existing CLAUDE.md stop conditions still apply.
+
+### Acceptance Criteria
+
+Given a Task mutation inside one transaction with its AuditRecord, `EventService.record` stores one Event whose fields satisfy Block 5 §4 and Invariants 1–10; any validation failure or failure of the business mutation leaves no Event, no AuditRecord and no mutation; Events for a Task are read only within its workspace and in `(recorded_at, sequence)` order.
+
+### Emission from existing services — separate decision
+
+Calling `EventService.record` from WP15/WP23 (e.g. `task.created` at business-request intake) touches the A-14 bounded synthetic scope (Block 5 §7). It is **not** part of A-15. Options for the Owner, later:
+- (a) a small A-14 scope extension adding `task.created` emission to the intake path, with its own review; or
+- (b) leave emission to the WPs that introduce real Task transitions (WP29/WP31).
+Recommendation: (a) once WP18 core is merged, because WP04 Step 7 needs Events from the start of the flow.
+
+### Disposition of WP18's "ADW-07 must define, at minimum"
+
+| Item | Disposition |
+|---|---|
+| Event identity and semantics | Block 1 + Block 5 |
+| Event vs AuditRecord vs delivery state | Block 1 (non-identity) + Block 5 E2-D, E10 |
+| correlation and causation | correlation: Block 5 E4; causation: deferred, non-blocking for MVP |
+| source/provenance | Block 5 E5a (subject); producer deferred to ADW-02 |
+| relationships to Task, EnterpriseObject, Business Operation, RuntimeSession, Actor | Task: E4; RuntimeSession: E5a kind (not enabled); Business Operation: via Task proxy; EnterpriseObject: none in MVP (Owner confirmed 2026-11-28, Р-5); Actor: deferred to ADW-02 |
+| occurred/recorded/published/delivered time | recorded: E6; occurred = same transaction (E2-D); published/delivered: not applicable |
+| immutability, retention, sensitive data | D10; retention outside architecture (D10 §9); E7 |
+
+### Historical A-05 source-attribution findings
+
+Numbering from the pre-A-15 entry is retained for cross-reference. See the pinned revision above for the original analysis.
+
+1. `C3_COMPONENT.md` → `MVP_WORK_PACKAGE_PLAN.md` (this entry's Event
+   field list, circular).
+2. GC-002 → `D09_RELATIONSHIP_MODEL.md`, for `Event`→`Task`/source
+   (corrected 2026-08-05).
+3. WP20's field list → `PRE-CODING-BRIEF.md` §5.2, which doesn't
+   actually contain it.
+4. GC-002 → `D09_RELATIONSHIP_MODEL.md`, for `AuditRecord`→aggregate
+   (corrected 2026-08-06).
+5. GC-002 → `D09_RELATIONSHIP_MODEL.md`, for `ContextPackage`→`Task`
+   (corrected 2026-08-06).
+6. `DECISION_0002` → D09 §5.8, for a "Relationship Context"/
+   `ContextPackage` naming-coincidence finding: the cited §5.8 does
+   not exist in the current D09 or its available iteration drafts;
+   the historical finding may still be valid, but its cited basis is
+   unverifiable from the current repository corpus (found 2026-08-08
+   while drafting A-06).
 
 ## WP19 — AuditRecord Model 🟡
 
