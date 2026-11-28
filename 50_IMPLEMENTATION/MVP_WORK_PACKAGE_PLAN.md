@@ -1091,6 +1091,13 @@ remain outside A-15.
 
 ### Amendment Approval Record (A-15)
 
+```text
+Decision: Approved (A-15)
+Decider: Andrew (Project Owner)
+Decision Date: 2026-11-28
+Approved Commit or PR: PR #59 (docs/wp18-a15-2026-11-28)
+```
+
 - Decision: Approved by the Project Owner on 2026-11-28 (Europe/Sofia),
   Р-7, verbatim «7 да», effective on Q-021 DIFF CHECK PASS.
 - Approved scope: `workflow_BIZZI/2026-11-26_audit/DRAFT_WP18_AMENDMENT_A15_2026-11-28_rev2.md`,
