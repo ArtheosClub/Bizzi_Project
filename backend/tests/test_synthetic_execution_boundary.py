@@ -392,6 +392,9 @@ CORPUS_SHA256 = {
     'backend/app/repositories/enterprise_object_repository.py': (
         '9870d0bd3fc7ea78eb360e7c881022a3a369f803749723f4fcb7bd2ffea2776e'
     ),
+    'backend/app/repositories/event_repository.py': (
+        'd4d426a8f0a7334e726f6c28c9bcb582db70b364908500a111b2661be79aac9e'
+    ),
     'backend/app/repositories/task_repository.py': (
         '0000a67b089f3f1a4e7b970582a413120b85b08204b207714d0f1f7d239d49c7'
     ),
@@ -422,6 +425,9 @@ CORPUS_SHA256 = {
     'backend/app/services/enterprise_object_service.py': (
         'a7a367ed10341f0c5f730bb37711b529091efbe242142358ba16476cc384cf9b'
     ),
+    'backend/app/services/event_service.py': (
+        '6acd52f222ae526d7b9a5a0a505e1ba769c01557f88af91b74d28399ba7c52ff'
+    ),
     'backend/app/services/identity_service.py': (
         '18a5c2ede20bef2290caa7be6e68b95882d3537029e9d4c5aff5dc7aeabc7fa6'
     ),
@@ -447,6 +453,8 @@ DELEGATED_CALLERS = {
     "enterprise_object_repository.get_by_id": {"enterprise_object_service._transition"},
     "enterprise_object_repository.list_by_workspace": set(),
     "audit_record_repository.list_by_workspace": set(),
+    "event_repository.insert": {"event_service.EventService.record"},
+    "event_repository.list_for_task": set(),
 }
 
 
