@@ -64,7 +64,7 @@ Approved closed list (subject kind in brackets, see E5):
 
 - Decision outcome is encoded in the type, so no outcome column is needed.
 - Which terminal Task event follows `decision.rejected` (`task.completed` or `task.cancelled`) is a WP29/WP31 choice under ADR-0011; this Block does not decide it.
-- The timeline for one business request starts at `task.created`. `EnterpriseObject` creation is outside the closed MVP Event list. Confirmation of this WP04 Step 4 disposition is pending Owner confirmation in the merge batch.
+- The timeline for one business request starts at `task.created`. `EnterpriseObject` creation is outside the closed MVP Event list. The Owner confirmed this WP04 Step 4 disposition on 2026-11-28 (Р-5).
 - `result.*` names and the kind `Result` are fixed by this Block. If WP28 later names its record differently, WP28 maps its table to the kind `Result`; renaming the kind or the types requires a separate ADW-07 identifier-correction record (Lifecycle Decision §3: "corrects an identifier … without changing substantive meaning").
 - Rework (note for WP29): under ADR-0011 there is no rework phase, so the Task stays `active`; rework is shown by `decision.rework_requested` followed by a new `runtime_session.started`.
 
