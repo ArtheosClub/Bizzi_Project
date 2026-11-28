@@ -1,11 +1,18 @@
 # ADW-07 Block 5 — Minimal MVP Event Record
 
+- **Purpose** — Record the minimum persisted Domain Event contract for the MVP.
+- **Why this exists** — Provide the approved semantic and field-shape source for the WP18 amendment.
+- **What it changes** — Defines Block 5 scope, Event fields and invariants.
+- **Affected modules** — Domain Event, audit and timeline.
+- **Affected Work Packages** — WP02, WP04, WP18 and the dependent work identified in §7.
+- **Affected code** — None in this decision record.
+
 **Status:** APPROVED
 
 - Owner decision dated 2026-11-28, BIZZI-QUEUE-OWNER-PACKET-ACCEPTANCE-2026-11-28.
 - Recording receipt SHA-256 `a0564b80c526052a96fbb0575e6964b53268cc039abb74da9a23d86f829da1bb`.
 - Approved source Block 5 rev4, SHA-256 `8c32e9b7012941458cc3981b8d1de4a90c130b476ca1303e531e8401c9d5c231`.
-- Q-002 DIFF CHECK PASS.
+- Q-002 DIFF CHECK PASS, SHA-256 `ebaa2dd42423f5b3427d76528d6f0f0ac877a0e0be65c113694809f2de0261a6`.
 
 The Owner approved E1, E2-D and E4–E10 as recommended, the normative contract in §4, and the invariants in §5. The alternatives below document the decision rationale. The approved text is the semantic and field-shape source for the separate WP18 amendment. ADR-0005 remains in force.
 
@@ -30,15 +37,15 @@ Design rule: the smallest shape that lets WP04 §3.2 ("Event records"), §3.5 ("
 - WP02 §1: the scenario's flow "constitutes one Business Operation" (D06), coordinating the single Task in scope.
 - Product contract (Gate A PASS 2026-07-20): WP04 §3.2, §3.5, Step 7. These are product requirements, not architecture authority.
 
-## 3. Questions for Owner decision
+## 3. Decisions
 
 ### E1 — Which occurrences produce an Event in MVP (narrows Block 1 OQ1)
-- A. **Closed MVP list** (below).
-- B. Every audited mutation produces an Event.
-- C. Write the general significance rule now.
-- **Recommended: A.** B duplicates AuditRecord with no MVP consumer; C is not needed for WP04.
 
-Candidate closed list (subject kind in brackets, see E5):
+**Selected: A.** Closed MVP list (below).
+
+B duplicates AuditRecord with no MVP consumer; C is not needed for WP04.
+
+Approved closed list (subject kind in brackets, see E5):
 
 | event_type | subject kind | WP02/WP04 step |
 |---|---|---|
@@ -57,66 +64,88 @@ Candidate closed list (subject kind in brackets, see E5):
 
 - Decision outcome is encoded in the type, so no outcome column is needed.
 - Which terminal Task event follows `decision.rejected` (`task.completed` or `task.cancelled`) is a WP29/WP31 choice under ADR-0011; this Block does not decide it.
-- `EnterpriseObject` creation is not on the list: the timeline for one business request starts at `task.created`. The Owner should confirm this is acceptable for WP04 Step 4.
+- The timeline for one business request starts at `task.created`. `EnterpriseObject` creation is outside the closed MVP Event list. Confirmation of this WP04 Step 4 disposition is pending Owner confirmation in the merge batch.
 - `result.*` names and the kind `Result` are fixed by this Block. If WP28 later names its record differently, WP28 maps its table to the kind `Result`; renaming the kind or the types requires a separate ADW-07 identifier-correction record (Lifecycle Decision §3: "corrects an identifier … without changing substantive meaning").
 - Rework (note for WP29): under ADR-0011 there is no rework phase, so the Task stays `active`; rework is shown by `decision.rework_requested` followed by a new `runtime_session.started`.
 
 **Change path for the list:** adding or removing a type requires a separate, explicit ADW-07 authority record that names Block 5 and states whether it amends it (ADW-07 Accepted Decision Record Lifecycle Decision §3; Tier 2 over Tier 4, ARCHITECTURE_SPECIFICATION §3). A WP amendment may only **schedule enabling** a type already on the approved list.
 
+**Alternatives considered**
+
+- B. Every audited mutation produces an Event.
+- C. Write the general significance rule now.
+
 ### E2 — What the persisted Event is (narrows Block 2 R3; leaves R1 open)
-- A. (rev2) The Event row is both the Domain Event and the durable publication intent; ADR-0005's event clause superseded. **Withdrawn** — it decides R1 and changes ADR-0005 without need (review F1, F5).
-- B. Two artifacts in MVP: Event plus a separate outbox-intent record.
-- C. No durable Domain Event in MVP. Conflicts with Block 2.
-- **D. The persisted Event record is the Domain Event, written in the same explicit consistency boundary as the state change it records. It is not ADR-0005's `RuntimeEvent`.** ADR-0005 is not amended or superseded; `RuntimeEvent` obligations stay deferred exactly as A-12 (WP13) and A-14 (Task and bootstrap `RuntimeEvent`, "bounded deferrals, not waivers") record them. MVP has no Domain Event publication: timeline reads are queries over committed Events, not publication. Block 2 R1 stays OPEN until a publication consumer exists.
-- **Recommended: D.**
+
+**Selected: D.** The persisted Event record is the Domain Event, written in the same explicit consistency boundary as the state change it records. It is not ADR-0005's `RuntimeEvent`. ADR-0005 is not amended or superseded; `RuntimeEvent` obligations stay deferred exactly as A-12 (WP13) and A-14 (Task and bootstrap `RuntimeEvent`, "bounded deferrals, not waivers") record them. MVP has no Domain Event publication: timeline reads are queries over committed Events, not publication. Block 2 R1 stays OPEN until a publication consumer exists.
 
 Commit moment (narrows Block 2 R3 for MVP Events): **an Event is committed when the boundary that commits its state change commits.** For MVP the selected explicit boundary is one database transaction containing the state change, its AuditRecord (ADR-0005) and its Event(s); if any part fails, none commits. This is an MVP engineering selection in the A-11 style. It does not close Block 2 R2 or decide anything for ADW-08. D10's immutability attaches at that commit.
+
+**Alternatives considered**
+
+- A. Combine the Domain Event and durable publication intent in one row and supersede the ADR-0005 event clause. This would decide Block 2 R1 and change ADR-0005.
+- B. Two artifacts in MVP: Event plus a separate outbox-intent record.
+- C. No durable Domain Event in MVP. Conflicts with Block 2.
 
 ### E3 — (folded into E2)
 
 ### E4 — Correlation
-- A. **The semantic correlation unit is the D06 Business Operation. In MVP its proxy is the Task it coordinates** (1:1 per WP02 §1). Every Event carries its Task reference; no new identifier is introduced. Causation is not represented.
-- B. New opaque `correlation_id` assigned at intake and copied to downstream records.
-- C. Both `correlation_id` and `causation_event_id`.
-- **Recommended: A.**
+
+**Selected: A.** The semantic correlation unit is the D06 Business Operation. In MVP its proxy is the Task it coordinates (1:1 per WP02 §1). Every Event carries its Task reference; no new identifier is introduced. Causation is not represented.
+
 - Reopen conditions (any one): a Business Operation coordinates more than one Work Item; Business Operation becomes persisted; delegation (MS-007, paused) enters MVP; the Owner reads WP04 Step 7 as requiring a distinct identifier.
 - AuditRecords under the same correlation: WP04 Step 7 shows audit records through each Event's subject (Event → subject → that subject's audit records). Because a kind is enabled only once its mutations are auditable under accepted AuditRecord subject-kind authority (E5a condition 2), this path exists by construction for every enabled event type. Today only Task qualifies; RuntimeSession, Result and Decision event types stay disabled until D5 / Q2-ST authority adds those AuditRecord kinds. Not decided here.
 - WP04 §3.1 "request/correlation identity" on invalid input is met by `request_id` (ADR-0012), not by Events.
 
+**Alternatives considered**
+
+- B. New opaque `correlation_id` assigned at intake and copied to downstream records.
+- C. Both `correlation_id` and `causation_event_id`.
+
 ### E5a — Subject (what the Event is about)
-- A. **`subject_kind` + `subject_id`**, kind from the closed set {Task, RuntimeSession, Result, Decision}; no database foreign key on `subject_id`.
-- B. AuditRecord's Q2 BR3/N3 pattern (one typed column per kind, exactly-one CHECK).
-- C. No subject; Task reference plus type only.
-- **Recommended: A.** Justification: Event is non-authoritative and never used ahead of aggregate state for reconstruction (AP-12, AP-13); the kind set is closed and changes only by ADW-07 authority (E1); a RuntimeSession may be physically deleted (D10 §6), so an FK would either block that deletion or force a delete-behaviour decision. Extensibility cost is not used as an argument (cf. D5 §5). Q2, Q2-EX and D5 are scoped to AuditRecord and are neither changed nor extended.
-- Conditions on A (normative if A is approved):
+
+**Selected: A.** `subject_kind` + `subject_id`, kind from the closed set {Task, RuntimeSession, Result, Decision}; no database foreign key on `subject_id`.
+
+Justification: Event is non-authoritative and never used ahead of aggregate state for reconstruction (AP-12, AP-13); the kind set is closed and changes only by ADW-07 authority (E1); a RuntimeSession may be physically deleted (D10 §6), so an FK would either block that deletion or force a delete-behaviour decision. Extensibility cost is not used as an argument (cf. D5 §5). Q2, Q2-EX and D5 are scoped to AuditRecord and are neither changed nor extended.
+- Normative conditions:
   1. Canonical identity per kind: the primary key of that kind's own table (`tasks` for Task; the WP21, WP28 and WP30 tables for RuntimeSession, Result, Decision).
   2. A kind is enabled only when its table exists **and** its mutations are auditable under accepted AuditRecord subject-kind authority (D5 / Q2-ST); event types whose kind is not enabled are not produced.
   3. Write-time validation contract: the owning service writes the Event in the same transaction, from the subject it has loaded in that transaction; `subject_kind` must match the kind fixed for `event_type`; the subject's workspace must equal the Event's workspace (see §5 Inv. 4); the subject must belong to the Event's Task — for kind Task, `subject_id` = `task_id`; for other kinds, the subject's own Task reference equals `task_id` (see §5 Inv. 10). A mismatch fails the whole transaction.
 
+**Alternatives considered**
+
+- B. AuditRecord's Q2 BR3/N3 pattern (one typed column per kind, exactly-one CHECK).
+- C. No subject; Task reference plus type only.
+
 ### E5b — Producer (who/what caused it)
-- **Recommended: not represented in MVP.** Same ADW-02 deferral as AuditRecord's actor attribution. Reopen when ADW-02 closes.
+- **Selected: not represented in MVP.** Same ADW-02 deferral as AuditRecord's actor attribution. Reopen when ADW-02 closes.
 
 ### E6 — Timestamp and order
-- A. **`recorded_at` = the database transaction timestamp** (identical for all Events written in one transaction), **plus `sequence`**, a monotonically increasing integer assigned at insert, unique across Events. Timeline order = (`recorded_at`, `sequence`).
-- B. `recorded_at` only, order within a transaction unspecified. Fails WP34 "chronological events".
-- C. `occurred_at` + `recorded_at`.
-- **Recommended: A.** Under E2-D, occurrence and recording are the same transaction, so `occurred_at` adds nothing in MVP. Published/delivered times are not represented (no publication).
+
+**Selected: A.** `recorded_at` = the database transaction timestamp (identical for all Events written in one transaction), plus `sequence`, a monotonically increasing integer assigned at insert, unique across Events. Timeline order = (`recorded_at`, `sequence`).
+
+Under E2-D, occurrence and recording are the same transaction, so `occurred_at` adds nothing in MVP. Published/delivered times are not represented (no publication).
 - Precisions: (a) "transaction timestamp" means the transaction's start time; (b) within one transaction the service inserts Events in the order of the facts (e.g. `decision.approved` before `task.completed`); (c) `sequence` is internal ordering only, may have gaps, and is never exposed outside the workspace (a global counter would leak cross-tenant volume).
 - Stated limit: timeline order is a display order, not authoritative ordering; aggregate version remains authoritative (D07). Two concurrent transactions touching one Task may appear in start-time order.
 
+**Alternatives considered**
+
+- B. `recorded_at` only, order within a transaction unspecified. Fails WP34 "chronological events".
+- C. `occurred_at` + `recorded_at`.
+
 ### E7 — Sensitive data
-- **Recommended: no free-form payload.** Only the §4 columns. Any detail is reached through the subject under that subject's own access rules. An Event's meaning comes from `event_type` alone and must not depend on dereferencing its subject (a RuntimeSession may be deleted, D10 §6).
+- **Selected: no free-form payload.** Only the §4 columns. Any detail is reached through the subject under that subject's own access rules. An Event's meaning comes from `event_type` alone and must not depend on dereferencing its subject (a RuntimeSession may be deleted, D10 §6).
 
 ### E8 — Correction (narrows Block 1 OQ3)
-- **Recommended: no correction mechanism in MVP.** Append-only; no update or delete path; an incorrect Event stays as recorded. OQ3 stays OPEN.
+- **Selected: no correction mechanism in MVP.** Append-only; no update or delete path; an incorrect Event stays as recorded. OQ3 stays OPEN.
 
 ### E9 — trace ID
-- **Recommended: architecture does not require a trace ID for the MVP Event.** Distributed tracing stays where A-07 / ADR-0012 left it (ADW-07/ADW-08, undecided) and with WP67. Removing "trace ID" from WP18's goal is done in the WP18 amendment, not here.
+- **Selected: architecture does not require a trace ID for the MVP Event.** Distributed tracing stays where A-07 / ADR-0012 left it (ADW-07/ADW-08, undecided) and with WP67. Removing "trace ID" from WP18's goal is done in the WP18 amendment, not here.
 
 ### E10 — Event ↔ AuditRecord relationship
-- **Recommended: none persisted in MVP.** Both may be written in the same transaction; neither references the other. Consequence for WP04 Step 7: see E4. The relationship question stays OPEN.
+- **Selected: none persisted in MVP.** Both may be written in the same transaction; neither references the other. Consequence for WP04 Step 7: see E4. The relationship question stays OPEN.
 
-## 4. Normative minimal persisted contract (approved only together with E1–E10 as recommended)
+## 4. Normative minimal persisted contract
 
 | field | required | meaning | from |
 |---|---|---|---|
@@ -133,18 +162,18 @@ Not part of the contract and not permitted without further ADW-07 authority: `up
 
 Left to the WP18 schema-scope amendment (engineering, Owner-approved there): physical column types and names, index definitions, and whether `workspace_id` and `task_id` carry FKs (A-11-CLAR-01 precedent for `workspace_id`; for `task_id`, every Task with an Event already has committed, audited history and is therefore not physically deletable (D10 §12), so an FK with `NO ACTION` blocks no permitted deletion).
 
-## 5. Proposed invariants (for approval)
+## 5. Invariants
 
 1. Only event types on the approved closed list are produced, and only once their subject kind is enabled. [E1, E5a]
 2. An Event is written inside the same explicit consistency boundary as the state change it records and is committed exactly when that boundary commits; in MVP that boundary is one database transaction. [E2]
 3. Every Event references exactly one Task, its MVP correlation identity. [E4]
-4. An Event's `workspace_id` is derived by the owning service from trusted execution context, never supplied by a caller, and equals the workspace of its Task and of its subject; a mismatch fails the whole transaction. [F4; ARCHITECTURE_SPECIFICATION §10 Inv. 2; ADR-0004]
-5. Every read of Events is workspace-scoped. [F4; ADR-0004]
+4. An Event's `workspace_id` is derived by the owning service from trusted execution context, never supplied by a caller, and equals the workspace of its Task and of its subject; a mismatch fails the whole transaction. [ARCHITECTURE_SPECIFICATION §10 Inv. 2; ADR-0004]
+5. Every read of Events is workspace-scoped. [ADR-0004]
 6. An Event has no free-form payload, and its meaning does not depend on dereferencing its subject. [E7]
 7. Events are append-only; no update or delete path exists. [E8; restates D10]
 8. Timeline order is (`recorded_at`, `sequence`) and is a display order only. [E6]
 9. The Event is not ADR-0005's `RuntimeEvent`. [E2-D]
-10. An Event's subject belongs to the Event's Task (for kind Task, `subject_id` = `task_id`); this is validated at write and a mismatch fails the whole transaction. [N3]
+10. An Event's subject belongs to the Event's Task (for kind Task, `subject_id` = `task_id`); this is validated at write and a mismatch fails the whole transaction. [E5a]
 
 ## 6. Still OPEN after Block 5
 
@@ -163,7 +192,7 @@ Left to the WP18 schema-scope amendment (engineering, Owner-approved there): phy
 | Retention | outside architecture (D10 §9) | — |
 | ADW-07 as a whole | Project Owner | — |
 
-## 7. Impact on Work Packages (if approved)
+## 7. Impact on Work Packages
 
 **WP18** stays 🔴 until a new amendment (not an edit of A-05; original wording preserved per the Amendments rule; A-10 / A-09–A-11 precedents) that:
 1. replaces unblock DoD item "ADW-07 is completed and approved" with "ADW-07 Block 5 approved";
