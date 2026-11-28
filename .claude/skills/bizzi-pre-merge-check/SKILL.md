@@ -49,6 +49,10 @@ and `docs/planning/DEVELOPMENT_PLAN.md` §9:
       skipped or weakened to force progress.
 - [ ] AI-generated code is not repeatedly violating architecture boundaries.
 
+A change that adds or alters a migration or table must update
+`backend/tests/ci_compose_verification.py` pins (and their tests) in the same
+PR and include a local compose-verification run in the evidence.
+
 An active stop condition pauses implementation. Resolve it or ask the owner;
 delivery speed does not override it. A retry is not inherently a violation:
 explain the failure and resolution rather than hiding an unresolved flake.
