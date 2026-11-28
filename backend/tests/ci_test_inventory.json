@@ -22,7 +22,6 @@
     "tests/test_enterprise_object_service.py",
     "tests/test_enterprise_object_service_persistence.py",
     "tests/test_error_handling.py",
-    "tests/test_event_core.py",
     "tests/test_health.py",
     "tests/test_preproduction_guard.py",
     "tests/test_request_id.py",
