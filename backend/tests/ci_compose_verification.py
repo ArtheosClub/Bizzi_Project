@@ -255,7 +255,8 @@ def validate_context(env: dict[str, str]) -> dict[str, str]:
     event = env.get("GITHUB_EVENT_NAME")
     if event == "pull_request":
         need(env.get("GITHUB_BASE_REF") == "main" and
-             env.get("GITHUB_HEAD_REF") == "feat/wp15-bounded-task-service" and
+             re.fullmatch(r"feat/wp[0-9]{2}[a-z]?-[a-z0-9-]+", env.get("GITHUB_HEAD_REF", ""))
+             is not None and
              env.get("BIZZI_EVENT_HEAD_REPOSITORY") == REPOSITORY and
              re.fullmatch(r"refs/pull/[1-9][0-9]*/merge", ref), "context")
         need(not any(env.get(k) for k in

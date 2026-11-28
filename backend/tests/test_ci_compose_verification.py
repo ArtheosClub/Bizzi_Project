@@ -18,7 +18,7 @@ from tests.ci_compose_verification import (
     validate_context,
     validate_summary,
 )
-from tests.test_preproduction_guard import CI_NAMES, CI_VALUES
+from tests.test_preproduction_guard import CI_NAMES, CI_VALUES, PR_CONTEXT_REFUSALS, PR_HEAD_CASES
 
 
 def context():
@@ -49,6 +49,25 @@ def test_good_context_schema_and_allowlisted_summary():
     validate_context(context())
     assert canonical_schema(EXPECTED_SCHEMA) == SCHEMA_SHA256
     validate_summary(summary())
+
+
+@pytest.mark.parametrize("head,admitted", PR_HEAD_CASES)
+def test_pr_head_uses_adr0020_pattern(head, admitted):
+    env = context()
+    env["GITHUB_HEAD_REF"] = head
+    if admitted:
+        assert validate_context(env)["GITHUB_HEAD_REF"] == head
+    else:
+        with pytest.raises(EvidenceRefused, match="context"):
+            validate_context(env)
+
+
+@pytest.mark.parametrize("key,value", PR_CONTEXT_REFUSALS)
+def test_wp_pr_still_requires_exact_hosted_context(key, value):
+    env = context()
+    env[key] = value
+    with pytest.raises(EvidenceRefused):
+        validate_context(env)
 
 
 @pytest.mark.parametrize("key", list(context()))
