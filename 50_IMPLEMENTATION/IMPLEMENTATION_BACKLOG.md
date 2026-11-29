@@ -577,6 +577,19 @@ Numbering from the pre-A-15 entry is retained for cross-reference. See the pinne
 
 ## WP19 — AuditRecord Model 🟡
 
+**A-18, option A (Owner Р-31 / Р-32).** Migration `wp19_02` adds nullable
+UUID paths for AgentDefinition and RuntimeSession without subject FKs or
+indexes. One CHECK covers all seven paths and existing audit rows keep
+their stored values. Both new kinds remain closed to application writes.
+
+**P-A18** moves validation, trusted Workspace rejection and atomic
+rollback evidence from Block 6 §7 step 2 to step 3. The obligations in
+A-18 rev2 §3 apply to each first admitted writer amendment in the WP14
+and WP21 remainders. The scope and sequencing are bound to A-18 rev2
+SHA-256 `cff27be1a40afd567b80922c1d5b6af74520b3f7eacde0d767b4037368fcdb72`,
+record `BIZZI-OWNER-PACKET-P-R31-R32-2026-11-29`, receipt SHA-256
+`23aeffe24cbfca74c8dfdfaed8ae07a8fb867412da2b39978e5077c90f6f0206`.
+
 Current bounded synthetic disposition: see A-14 in WP15 and the plan. Older
 schema/workshop readiness text below is retained historical baseline, not a
 claim that the current synthetic implementation grants production scope.

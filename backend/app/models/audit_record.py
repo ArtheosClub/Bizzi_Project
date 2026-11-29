@@ -8,14 +8,14 @@ complete WP19.
 
 The persisted shape itself is
 `00_ARCHITECTURE/07_AUDIT/ADW07_Q2_PERSISTED_REPRESENTATION_DECISION.md`:
-BR3/N3 with accepted Q2-EX-O1 -- five typed subject-reference columns, one
+BR3/N3 with accepted Q2-EX-O1 -- seven typed subject-reference columns, one
 per current D1 subject kind, with a database-enforced exactly-one
 guarantee and no separate persisted kind token.
 
 Deliberate choices, recorded here so they read as decisions rather than
 omissions:
 
-- **The five `subject_*` columns carry no FOREIGN KEY.** Accepted Q2-RI
+- **The seven `subject_*` columns carry no FOREIGN KEY.** Accepted Q2-RI
   admits absent database FK enforcement only "where durable correctness,
   validation, and historical subject resolvability are established
   through another explicit, recorded mechanism" -- here, the write-time
@@ -30,7 +30,7 @@ omissions:
   definition -- exactly what those two records declined to do.
 
 - **`workspace_id` does carry a real FOREIGN KEY, with no `ondelete`.**
-  This is the opposite choice from the five subject columns, and it is a
+  This is the opposite choice from the subject columns, and it is a
   separate decision, not a consequence of the same reasoning applied
   twice. ADR-0004 requires the column and workspace-scoped access, but no
   foreign key -- A-11-CLAR-01 records the FK itself as a Project Owner
@@ -42,7 +42,7 @@ omissions:
   physically deleted while audit records scoped to it exist.
 
 - **No `subject_type` or other kind-token column.** Accepted Q2-EX-O1: the
-  audited subject kind is determined structurally by which of the five
+  audited subject kind is determined structurally by which of the seven
   `subject_*` columns is populated, not by a separately stored value. A
   stored kind token is the shape Q2-EX-O2 rejected -- carrying the kind in
   two places would make one historical fact a pair of statements that must
@@ -62,7 +62,7 @@ omissions:
   change after creation -- that this record's own governing decisions
   deny it. Its absence is the decision, not an oversight.
 
-- **Exactly one of the five `subject_*` columns is populated, enforced by
+- **Exactly one of the seven `subject_*` columns is populated, enforced by
   a single named CHECK.** This is Q2-EX-O1's exactly-one guarantee,
   "enforced at the database persistence boundary." The accepted Q2
   decision §9 deliberately leaves exact column names, the SQL and
@@ -83,14 +83,16 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 #: Named per `app/db/base.py`'s convention (`ck_%(table_name)s_%(constraint_name)s`).
-#: Sum of five `IS NOT NULL` casts equalling 1 -- Q2-EX-O1's exactly-one
+#: Sum of seven `IS NOT NULL` casts equalling 1 -- Q2-EX-O1's exactly-one
 #: guarantee, expressed directly over this table's own persisted columns.
 EXACTLY_ONE_SUBJECT_REFERENCE = (
     "(CAST(subject_workspace_id IS NOT NULL AS INTEGER) + "
     "CAST(subject_enterprise_object_id IS NOT NULL AS INTEGER) + "
     "CAST(subject_user_id IS NOT NULL AS INTEGER) + "
     "CAST(subject_workspace_membership_id IS NOT NULL AS INTEGER) + "
-    "CAST(subject_task_id IS NOT NULL AS INTEGER)) = 1"
+    "CAST(subject_task_id IS NOT NULL AS INTEGER) + "
+    "CAST(subject_agent_definition_id IS NOT NULL AS INTEGER) + "
+    "CAST(subject_runtime_session_id IS NOT NULL AS INTEGER)) = 1"
 )
 
 
@@ -169,6 +171,15 @@ class AuditRecord(Base):
         UUID(as_uuid=True), nullable=True
     )
     subject_task_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+
+    # A-18 adds the storage paths. Each kind's first admitted writer must
+    # supply Block 6 validation under P-A18.
+    subject_agent_definition_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    subject_runtime_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

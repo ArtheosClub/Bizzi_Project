@@ -15,7 +15,7 @@ commit or adds a cleanup delete.
 These tests cover what the model tests and the unit-level
 `tests/test_audit_service.py` cannot: that `audit_records` carries
 exactly one real foreign key (`workspace_id`, enforced by the database,
-not merely declared) while the five `subject_*` columns are proven
+not merely declared) while the `subject_*` columns are proven
 genuinely FK-free, that `audit_record_repository.add()` flushes and never
 itself ends the transaction, and -- the guarantee A-11 most needs
 demonstrated -- that a business mutation and its audit record participate
@@ -32,22 +32,38 @@ stand-in for those future callers, not a claim that they exist.
 import json
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, inspect, text
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationStep
+from alembic.script import ScriptDirectory
+from sqlalchemy import MetaData, Table, create_engine, inspect, text
+from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.preproduction_guard import POLICY_KEY, require_engine, resolve_policy
-from app.models import AuditRecord, EnterpriseObject, Task, User, Workspace
+from app.models import (
+    AgentDefinition,
+    AuditRecord,
+    EnterpriseObject,
+    RuntimeSession,
+    Task,
+    User,
+    Workspace,
+    WorkspaceMembership,
+)
 from app.repositories import audit_record_repository
 from app.services.audit_actions import (
+    ALLOWED_ACTIONS_BY_SUBJECT_TYPE,
     ENTERPRISE_OBJECT_CREATED,
     ENTERPRISE_OBJECT_UPDATED,
     TASK_CREATED,
 )
-from app.services.audit_service import AuditService
+from app.services.audit_service import SUBJECT_COLUMNS, AuditService
 
 SUBJECT_COLUMN_NAMES = (
     "subject_workspace_id",
@@ -56,6 +72,10 @@ SUBJECT_COLUMN_NAMES = (
     "subject_workspace_membership_id",
     "subject_task_id",
 )
+
+NEW_SUBJECT_COLUMNS = ("subject_agent_definition_id", "subject_runtime_session_id")
+AUDIT_CHECK = "ck_audit_records_exactly_one_subject_reference"
+BACKEND = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture(scope="module")
@@ -259,7 +279,7 @@ def test_audit_records_has_exactly_one_foreign_key_and_it_is_workspace_id(
     a real foreign key to `workspaces.id` as a Project Owner implementation
     choice, and no explicit `ON DELETE` is specified, so PostgreSQL's
     `NO ACTION` is the resulting behaviour -- absence of a clause is not
-    absence of behaviour. The five `subject_*` columns carry none; that is
+    absence of behaviour. The `subject_*` columns carry none; that is
     the accepted Q2 shape, and the write-time validation contract in
     `audit_service.py` is what Q2-RI requires in place of the missing
     constraints.
@@ -882,3 +902,156 @@ def actor_context(session, workspace, user):
     session.add(membership)
     session.flush()
     return ActorContext(user.id, workspace.id, membership.id, "synthetic-audit-test")
+
+
+def _a18_migrate(connection, *, upgrade: bool) -> None:
+    """Run the real revision and version bookkeeping inside the test transaction."""
+    script = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini")))
+    revision = script.get_revision("wp19_02")
+    assert revision is not None
+    make_step = (
+        MigrationStep.upgrade_from_script if upgrade else MigrationStep.downgrade_from_script
+    )
+    step = make_step(script.revision_map, revision)
+    context = MigrationContext.configure(connection, opts={"fn": lambda heads, ctx: [step]})
+    assert context.get_current_heads() == (("wp21_01" if upgrade else "wp19_02"),)
+    with Operations.context(context):
+        context.run_migrations()
+    assert context.get_current_heads() == (("wp19_02" if upgrade else "wp21_01"),)
+
+
+def _a18_schema(connection):
+    schema = inspect(connection)
+    return (
+        [dict(col, type=str(col["type"])) for col in schema.get_columns("audit_records")],
+        schema.get_check_constraints("audit_records"),
+        schema.get_foreign_keys("audit_records"),
+        schema.get_indexes("audit_records"),
+    )
+
+
+def _a18_rows(connection):
+    return [
+        dict(row)
+        for row in connection.execute(text("SELECT * FROM audit_records ORDER BY id")).mappings()
+    ]
+
+
+def test_a18_upgrade_preserves_all_five_prior_subject_paths(
+    session, workspace, user, enterprise_object, task
+):
+    membership = WorkspaceMembership(workspace_id=workspace.id, user_id=user.id, role="owner")
+    session.add(membership)
+    session.flush()
+    connection = session.connection()
+    _a18_migrate(connection, upgrade=False)
+    prior_schema = _a18_schema(connection)
+    table = Table("audit_records", MetaData(), autoload_with=connection)
+    subjects = (workspace, enterprise_object, user, membership, task)
+    for path, subject in zip(SUBJECT_COLUMN_NAMES, subjects, strict=True):
+        connection.execute(table.insert().values(
+            id=uuid.uuid4(), workspace_id=workspace.id, actor_id=user.id,
+            membership_id=membership.id, action="fixture.a18",
+            content={"name": [None, path]}, **{path: subject.id},
+        ))
+    old_rows = _a18_rows(connection)
+    assert len(old_rows) == 5
+    _a18_migrate(connection, upgrade=True)
+
+    assert _a18_rows(connection) == [
+        {**row, **dict.fromkeys(NEW_SUBJECT_COLUMNS)} for row in old_rows
+    ]
+    columns, checks, foreign_keys, indexes = _a18_schema(connection)
+    assert columns[:-2] == prior_schema[0]
+    assert [col["name"] for col in columns[-2:]] == list(NEW_SUBJECT_COLUMNS)
+    assert all(col["type"] == "UUID" and col["nullable"] for col in columns[-2:])
+    assert foreign_keys == prior_schema[2] and indexes == prior_schema[3]
+    assert len(checks) == 1 and checks[0]["name"] == AUDIT_CHECK
+    assert all(
+        name in checks[0]["sqltext"] for name in (*SUBJECT_COLUMN_NAMES, *NEW_SUBJECT_COLUMNS)
+    )
+
+
+def test_a18_empty_downgrade_and_reupgrade_restore_schema(session):
+    connection = session.connection()
+    assert _a18_rows(connection) == []
+    before = _a18_schema(connection)
+    _a18_migrate(connection, upgrade=False)
+    columns, checks, foreign_keys, indexes = _a18_schema(connection)
+    assert columns == before[0][:-2]
+    assert len(checks) == 1 and checks[0]["name"] == AUDIT_CHECK
+    assert all(name in checks[0]["sqltext"] for name in SUBJECT_COLUMN_NAMES)
+    assert all(name not in checks[0]["sqltext"] for name in NEW_SUBJECT_COLUMNS)
+    assert (foreign_keys, indexes) == before[2:]
+    _a18_migrate(connection, upgrade=True)
+    assert _a18_schema(connection) == before
+    assert _a18_rows(connection) == []
+
+
+@pytest.mark.parametrize(("path", "kind"), [
+    ("subject_agent_definition_id", AgentDefinition),
+    ("subject_runtime_session_id", RuntimeSession),
+])
+def test_a18_each_new_path_is_accepted_and_refuses_downgrade(
+    session, workspace, user, path, kind
+):
+    values = {"workspace_id": workspace.id}
+    if kind is AgentDefinition:
+        values["owner_id"] = user.id
+    subject = kind(**values)
+    session.add(subject)
+    session.flush()
+    row = AuditRecord(
+        workspace_id=workspace.id, action="fixture.a18",
+        content={"id": [None, str(subject.id)]}, **{path: subject.id},
+    )
+    session.add(row)
+    session.flush()
+    connection = session.connection()
+    snapshot = _a18_rows(connection)
+    assert len(snapshot) == 1
+    assert snapshot[0][path] == subject.id
+    before = _a18_schema(connection)
+    with pytest.raises(DBAPIError, match="WP19 downgrade would discard new-kind audit references"):
+        with connection.begin_nested():
+            _a18_migrate(connection, upgrade=False)
+    assert MigrationContext.configure(connection).get_current_heads() == ("wp19_02",)
+    assert _a18_schema(connection) == before
+    assert _a18_rows(connection) == snapshot
+
+
+@pytest.mark.parametrize(("first", "second"), [
+    NEW_SUBJECT_COLUMNS,
+    *((old, new) for old in SUBJECT_COLUMN_NAMES for new in NEW_SUBJECT_COLUMNS),
+])
+def test_a18_rejects_multiple_subject_paths(session, workspace, first, second):
+    session.add(AuditRecord(
+        workspace_id=workspace.id, action="fixture.a18",
+        content={"name": [None, "fixture"]}, **{first: uuid.uuid4(), second: uuid.uuid4()},
+    ))
+    with pytest.raises(IntegrityError, match=AUDIT_CHECK):
+        session.flush()
+
+
+@pytest.mark.parametrize("kind", [AgentDefinition, RuntimeSession])
+def test_a18_service_still_refuses_new_subject_types(session, kind):
+    assert set(SUBJECT_COLUMNS) == set(ALLOWED_ACTIONS_BY_SUBJECT_TYPE) == {EnterpriseObject, Task}
+    with pytest.raises(TypeError, match="unsupported audit subject kind"):
+        AuditService.record(
+            session, subject=kind(), action=TASK_CREATED, content={"id": [None, "x"]}
+        )
+    assert not session.new
+
+
+def test_a18_subject_columns_have_no_application_consumers():
+    app = BACKEND / "app"
+    model = app / "models/audit_record.py"
+    assert all(name in model.read_text() for name in NEW_SUBJECT_COLUMNS)
+    consumers = []
+    for path in app.rglob("*.py"):
+        if path == model:
+            continue
+        contents = path.read_text()
+        if any(name in contents for name in NEW_SUBJECT_COLUMNS):
+            consumers.append(path)
+    assert not consumers
