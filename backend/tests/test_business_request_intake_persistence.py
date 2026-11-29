@@ -12,7 +12,7 @@ from app.core.preproduction_guard import POLICY_KEY
 from app.core.request_context import RequestIDMiddleware
 from app.db.session import get_db
 from app.main import create_application
-from app.models import AuditRecord, EnterpriseObject, Task
+from app.models import AuditRecord, EnterpriseObject, Event, Task
 
 
 @pytest.fixture
@@ -48,7 +48,7 @@ def intake_client(identity_db, owner_graph, verifier, execution_policy):
 def counts(db):
     return [
         db.scalar(select(func.count()).select_from(model))
-        for model in (EnterpriseObject, Task, AuditRecord)
+        for model in (EnterpriseObject, Task, AuditRecord, Event)
     ]
 
 
@@ -66,7 +66,7 @@ def test_pair_created_and_attributed_after_savepoint_commit(
     response = post(intake_client)
     assert response.status_code == 201
     assert set(response.json()) == {"task_id"}
-    assert counts(identity_db) == [1, 1, 2]
+    assert counts(identity_db) == [1, 1, 2, 1]
     task = identity_db.scalar(select(Task))
     obj = identity_db.scalar(select(EnterpriseObject))
     assert str(task.id) == response.json()["task_id"]
@@ -74,6 +74,10 @@ def test_pair_created_and_attributed_after_savepoint_commit(
     assert task.source_object_id is None
     assert obj.type == "business_request" and obj.owner_id == user.id
     assert task.workspace_id == obj.workspace_id == workspace.id
+    recorded = identity_db.scalars(select(Event)).one()
+    assert recorded.event_type == "task.created" and recorded.subject_kind == "Task"
+    assert recorded.subject_id == recorded.task_id == task.id
+    assert recorded.workspace_id == workspace.id
     audits = list(identity_db.scalars(select(AuditRecord)))
     assert {a.action for a in audits} == {"task.created", "enterprise_object.created"}
     assert all(
@@ -134,11 +138,21 @@ def test_denials_precede_validation_and_write_nothing(
         response.json()["error"]["code"]
         == {401: "unauthenticated", 404: "not_found", 422: "validation_error"}[status]
     )
-    assert counts(identity_db) == [0, 0, 0]
+    assert counts(identity_db) == [0, 0, 0, 0]
 
 
 @pytest.mark.parametrize(
-    "point", ["eo", "task", "eo_audit", "task_audit", "after_audits", "commit"]
+    "point",
+    [
+        "eo",
+        "task",
+        "eo_audit",
+        "task_audit",
+        "event_refused",
+        "event_insert",
+        "after_event",
+        "commit",
+    ],
 )
 def test_failure_rolls_back_pair_and_sanitizes_500(intake_client, identity_db, monkeypatch, point):
     def fail(mapper, connection, target):
@@ -149,20 +163,46 @@ def test_failure_rolls_back_pair_and_sanitizes_500(intake_client, identity_db, m
         ):
             raise ValueError("synthetic-private SQL database-identifier credential-marker")
 
+    def fail_event_insert(mapper, connection, target):
+        observed.append(point)
+        target.event_type = "synthetic-invalid-event-type"
+
+    observed = []
     model = EnterpriseObject if point == "eo" else Task if point == "task" else AuditRecord
-    if point == "after_audits":
+    if point == "event_refused":
+        from app.services.event_service import EventService
+
+        original_record = EventService.record
+
+        def refuse(session, **kwargs):
+            kwargs["subject"] = Task(workspace_id=kwargs["workspace_id"])
+            try:
+                return original_record(session, **kwargs)
+            except ValueError as error:
+                if "persistent in the caller's current transaction" in str(error):
+                    observed.append(point)
+                raise
+
+        monkeypatch.setattr(EventService, "record", staticmethod(refuse))
+    elif point == "event_insert":
+        event.listen(Event, "before_insert", fail_event_insert)
+    elif point == "after_event":
         from app.services.business_request_intake_service import BusinessRequestIntakeService
 
         original = BusinessRequestIntakeService.create
 
-        def after(*args, **kwargs):
-            original(*args, **kwargs)
+        def after(db, **kwargs):
+            original(db, **kwargs)
+            if counts(db) == [1, 1, 2, 1]:
+                observed.append(point)
             raise ValueError("synthetic-private")
 
         monkeypatch.setattr(BusinessRequestIntakeService, "create", after)
     elif point == "commit":
 
         def before_commit(db):
+            if counts(db) == [1, 1, 2, 1]:
+                observed.append(point)
             raise ValueError("synthetic-private")
 
         event.listen(Session, "before_commit", before_commit)
@@ -173,10 +213,14 @@ def test_failure_rolls_back_pair_and_sanitizes_500(intake_client, identity_db, m
     finally:
         if point == "commit":
             event.remove(Session, "before_commit", before_commit)
-        elif point != "after_audits":
+        elif point == "event_insert":
+            event.remove(Event, "before_insert", fail_event_insert)
+        elif point not in {"after_event", "event_refused"}:
             event.remove(model, "before_insert", fail)
+    if point in {"after_event", "commit", "event_insert", "event_refused"}:
+        assert observed == [point]
     assert response.status_code == 500
     assert response.json() == {
         "error": {"code": "internal_error", "message": "Unexpected server error."}
     }
-    assert counts(identity_db) == [0, 0, 0]
+    assert counts(identity_db) == [0, 0, 0, 0]

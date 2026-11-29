@@ -432,7 +432,7 @@ CORPUS_SHA256 = {
         '18a5c2ede20bef2290caa7be6e68b95882d3537029e9d4c5aff5dc7aeabc7fa6'
     ),
     'backend/app/services/task_service.py': (
-        '7171a7d5d5cbd432e1f73a6da3ba2356c4687a04c767703b9be15a77a4c1e7e5'
+        'beed4dafaab53deb154d286c63f3c6ec8cd8bbc8157d0355ec197311ac435ac2'
     ),
 }
 DELEGATED_CALLERS = {
