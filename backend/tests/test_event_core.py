@@ -14,9 +14,10 @@ from sqlalchemy.orm import Session
 from app.core.preproduction_guard import POLICY_KEY
 from app.models import AuditRecord, Event, Task, User, Workspace
 from app.repositories import event_repository
+from app.services.audit_actions import TASK_CREATED
+from app.services.audit_service import AuditService
 from app.services.event_service import EventService
 from app.services.identity_service import IdentityService
-from app.services.task_service import TaskService
 
 # Independent expectations from ADW-07 Block 5 §3 E1.
 TYPES_BY_KIND = {
@@ -273,8 +274,19 @@ def test_owning_transaction_commits_or_rolls_back_all_three(
                 ctx = IdentityService(caller, verifier).resolve_actor_context(
                     "synthetic-test-token", "wp18-test-mutation"
                 )
-                task_id = TaskService.create(caller, workspace_id=workspace_id, actor_context=ctx)
-                task = caller.get(Task, task_id)
+                task = _new_task(caller, workspace_id)
+                task_id = task.id
+                AuditService.record(
+                    caller,
+                    subject=task,
+                    action=TASK_CREATED,
+                    content={
+                        "workspace_id": [None, str(workspace_id)],
+                        "phase": [None, task.phase],
+                    },
+                    expected_workspace_id=workspace_id,
+                    actor_context=ctx,
+                )
                 EventService.record(
                     caller,
                     event_type="task.created",
