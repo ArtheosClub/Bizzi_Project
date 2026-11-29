@@ -14,6 +14,13 @@ design implementation, define an API in detail, or specify code. Per
 `MS_TEMPLATE.md`'s Conformance Note, it SHALL be extended to full
 template conformance before proceeding to Review and Approval.
 
+> **MB-1 scope pointer.** MS-012 is a provisional candidate for
+> provider-adapter transport only, pending ADW-05 confirmation and later
+> scope approval. The module remains Draft. Its current dependencies and
+> data ownership are unchanged.
+>
+> Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ACR_GC001_ADW05_2026-11-29_rev5.md`, SHA-256 `ee9149b1e7e7266a5b181883087228629263c1a5e142f1c89841591db1f9278d`. Recording receipt SHA-256 `afe0411af700bf19517b9003414d004e865e05e912d5ef857e3be81d495f7958`.
+
 ---
 
 ## Module Metadata

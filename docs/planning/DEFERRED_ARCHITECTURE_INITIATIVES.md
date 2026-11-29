@@ -127,6 +127,22 @@ Sources for D-12–D-14:
 
 ---
 
+## D-15 — GC-001 catalog and configuration realization
+
+GC-001 Alternative A is the provisional target shape. The Provider, Model
+and WorkspaceProviderConfiguration tables, repositories, migrations and
+seeds are deferred.
+
+**Reopen when:** the first real provider is planned for product runtime.
+Complete scoped design and approval before use, including the applicable
+ADR-0004 exception, resolver and Workspace guards, and audit-subject
+authority. Adopt a model-selection join table only if the relation is
+separately approved.
+
+Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ACR_GC001_ADW05_2026-11-29_rev5.md`, SHA-256 `ee9149b1e7e7266a5b181883087228629263c1a5e142f1c89841591db1f9278d`. Recording receipt SHA-256 `afe0411af700bf19517b9003414d004e865e05e912d5ef857e3be81d495f7958`.
+
+---
+
 ## Explicitly not doing
 
 - **RKM-01 as a service** (`rkm validate/trace/graph/orphan/authority`
