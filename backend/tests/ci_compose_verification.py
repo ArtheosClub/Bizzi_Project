@@ -20,8 +20,8 @@ from urllib.request import Request, urlopen
 REPOSITORY = "ArtheosClub/Bizzi_Project"
 TABLES = ("users", "workspaces", "workspace_memberships", "agent_definitions",
           "enterprise_objects", "tasks", "audit_records", "events", "runtime_sessions")
-MIGRATION_REVISION = "wp21_01"
-SCHEMA_SHA256 = "45730d2bf1523805dfafecf416b08910d75bb97bb8f5f8461d2e9aef00ee6d22"
+MIGRATION_REVISION = "wp19_02"
+SCHEMA_SHA256 = "7a474880a6eb9059cc9a21f5de6d058de46090278fe05d26892bd126040cc32b"
 EXPECTED_SCHEMA = {'columns': [['agent_definitions', 'id', 'uuid'],
              ['agent_definitions', 'workspace_id', 'uuid'],
              ['agent_definitions', 'phase', 'character varying'],
@@ -41,6 +41,8 @@ EXPECTED_SCHEMA = {'columns': [['agent_definitions', 'id', 'uuid'],
              ['audit_records', 'created_at', 'timestamp with time zone'],
              ['audit_records', 'actor_id', 'uuid'],
              ['audit_records', 'membership_id', 'uuid'],
+             ['audit_records', 'subject_agent_definition_id', 'uuid'],
+             ['audit_records', 'subject_runtime_session_id', 'uuid'],
              ['enterprise_objects', 'id', 'uuid'],
              ['enterprise_objects', 'workspace_id', 'uuid'],
              ['enterprise_objects', 'type', 'character varying'],

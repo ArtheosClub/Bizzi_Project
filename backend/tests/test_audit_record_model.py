@@ -5,7 +5,7 @@ portion of A-11's bounded operational core actually delivers -- not the
 write-time validation contract, which belongs to the service portion of
 the same WP19 bounded implementation and must be present before the
 implementation is merge-ready, and not any query workload against the
-five subject columns, which A-11 does not authorize.
+subject columns, which A-11 does not authorize.
 """
 
 from pathlib import Path
@@ -13,7 +13,7 @@ from pathlib import Path
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import CheckConstraint
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.db.base import Base
 from app.models import AuditRecord
@@ -29,6 +29,8 @@ SUBJECT_COLUMNS = (
     "subject_user_id",
     "subject_workspace_membership_id",
     "subject_task_id",
+    "subject_agent_definition_id",
+    "subject_runtime_session_id",
 )
 
 
@@ -48,8 +50,8 @@ def test_table_name_is_audit_records() -> None:
     assert AuditRecord.__tablename__ == "audit_records"
 
 
-def test_audit_record_has_exactly_the_a11_columns() -> None:
-    """The bounded implementation schema derived from A-11 and the
+def test_audit_record_has_exactly_the_a11_and_a18_columns() -> None:
+    """The bounded implementation schema derived from A-11, A-18 and the
     existing model conventions -- A-11's Deliverables name the content
     the record must carry, not every column (e.g. `id`, `created_at`
     follow the existing model conventions, not an explicit A-11 list).
@@ -78,10 +80,11 @@ def test_required_columns_are_not_nullable() -> None:
 
 
 def test_subject_columns_are_nullable() -> None:
-    """Q2-EX-O1: exactly one of the five is populated per record, so each
+    """Q2-EX-O1: exactly one of the seven is populated per record, so each
     column must individually admit NULL."""
     for name in SUBJECT_COLUMNS:
         assert AuditRecord.__table__.columns[name].nullable is True
+        assert isinstance(AuditRecord.__table__.columns[name].type, UUID)
 
 
 def test_content_is_jsonb() -> None:
@@ -106,12 +109,12 @@ def test_workspace_id_is_a_real_foreign_key_with_no_ondelete() -> None:
 
 def test_subject_columns_have_no_foreign_keys() -> None:
     """Accepted Q2-RI / the accepted Q2 decision §8 / D3 §5: no FK and no
-    delete behavior is selected for the five subject-reference columns.
+    delete behavior is selected for the subject-reference columns.
 
     This catches any later foreign key added without separate authority
     selecting that subject relation's FK and delete behavior. The
     service-layer validation contract does not itself authorize foreign
-    keys — the five columns stay FK-free until a separate decision says
+    keys — the seven columns stay FK-free until a separate decision says
     otherwise, regardless of whether the service exists.
     """
     for name in SUBJECT_COLUMNS:
@@ -153,6 +156,9 @@ def test_exactly_one_subject_reference_check_constraint_exists() -> None:
     checks = [c for c in AuditRecord.__table__.constraints if isinstance(c, CheckConstraint)]
     assert len(checks) == 1
     assert str(checks[0].sqltext) == EXACTLY_ONE_SUBJECT_REFERENCE
+    assert EXACTLY_ONE_SUBJECT_REFERENCE.count(" IS NOT NULL") == len(SUBJECT_COLUMNS)
+    for name in SUBJECT_COLUMNS:
+        assert f"{name} IS NOT NULL" in EXACTLY_ONE_SUBJECT_REFERENCE
 
 
 def test_constraints_use_the_naming_convention() -> None:

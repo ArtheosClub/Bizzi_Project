@@ -36,7 +36,7 @@ def summary():
         "runner_environment": "github-hosted", "image": "postgres:18.4-alpine",
         "container_id": "c" * 64, "project": "bizzi-ci-1-1", "network": "bizzi-ci-1-1_default",
         "storage_kind": "tmpfs", "system_identifier": "123", "host": "postgres-test",
-        "port": 5432, "database": "bizzi_test", "role": "bizzi", "migration_revision": "wp21_01",
+        "port": 5432, "database": "bizzi_test", "role": "bizzi", "migration_revision": "wp19_02",
         "schema_sha256": SCHEMA_SHA256, "schema_match": True,
         "table_counts": dict.fromkeys(TABLES, 0), "health_status": 200,
         "intake_unavailable": True, "observed_utc": "2026-10-13T00:00:00+00:00",
@@ -49,6 +49,17 @@ def test_good_context_schema_and_allowlisted_summary():
     validate_context(context())
     assert canonical_schema(EXPECTED_SCHEMA) == SCHEMA_SHA256
     validate_summary(summary())
+
+
+@pytest.mark.parametrize(("key", "stale_value"), [
+    ("migration_revision", "wp21_01"),
+    ("schema_sha256", "45730d2bf1523805dfafecf416b08910d75bb97bb8f5f8461d2e9aef00ee6d22"),
+])
+def test_summary_refuses_each_stale_wp21_pin(key, stale_value):
+    value = summary()
+    value[key] = stale_value
+    with pytest.raises(EvidenceRefused, match="summary-value"):
+        validate_summary(value)
 
 
 @pytest.mark.parametrize("head,admitted", PR_HEAD_CASES)
@@ -278,7 +289,7 @@ def test_complete_mocked_collection_checks_schema_health_and_intake(mocked_colle
     assert json.loads((collector.root / "PUBLIC_SUMMARY.json").read_text()) == result
     assert result["host"] == "postgres-test" and result["port"] == 5432
     assert result["schema_match"] and result["table_counts"] == dict.fromkeys(TABLES, 0)
-    assert result["migration_revision"] == "wp21_01"
+    assert result["migration_revision"] == "wp19_02"
     assert result["table_counts"]["events"] == result["table_counts"]["runtime_sessions"] == 0
 
 
@@ -305,7 +316,7 @@ def test_collection_preserves_adverse_findings(mocked_collection, case, reason):
         foreign_keys = state["schema"]["foreign_keys"]
         foreign_keys.remove(next(row for row in foreign_keys if row[1] == "runtime_sessions"))
     elif case == "old_revision":
-        state["schema"]["revisions"] = ["wp18_01"]
+        state["schema"]["revisions"] = ["wp21_01"]
     elif case == "rows":
         state["rows"] = 1
     elif case == "event_rows":
