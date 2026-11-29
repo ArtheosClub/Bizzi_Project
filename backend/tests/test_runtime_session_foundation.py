@@ -1,0 +1,191 @@
+"""A-16 schema and application-boundary checks."""
+
+import ast
+import re
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import DateTime, inspect, select, text
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.exc import IntegrityError
+
+from app.db.base import Base
+from app.models import AgentDefinition, RuntimeSession, Task
+
+TABLE = "runtime_sessions"
+FOREIGN_KEYS = {
+    "fk_runtime_sessions_workspace_id_workspaces": ("workspace_id", "workspaces"),
+    "fk_runtime_sessions_task_id_tasks": ("task_id", "tasks"),
+    "fk_runtime_sessions_agent_definition_id_agent_definitions": (
+        "agent_definition_id",
+        "agent_definitions",
+    ),
+}
+INDEX = "ix_runtime_sessions_workspace_id"
+
+
+def test_exact_schema_and_model_registration(identity_db):
+    metadata = inspect(identity_db.connection())
+    columns = metadata.get_columns(TABLE)
+    assert [(c["name"], c["nullable"]) for c in columns] == [
+        ("id", False),
+        ("workspace_id", False),
+        ("task_id", True),
+        ("agent_definition_id", True),
+        ("created_at", False),
+    ]
+    assert all(isinstance(c["type"], UUID) and c["default"] is None for c in columns[:4])
+    timestamp = columns[-1]
+    assert isinstance(timestamp["type"], DateTime) and timestamp["type"].timezone
+    assert timestamp["default"] == "now()"
+    primary_key = metadata.get_pk_constraint(TABLE)
+    assert primary_key["name"] == "pk_runtime_sessions"
+    assert primary_key["constrained_columns"] == ["id"]
+    assert not primary_key.get("dialect_options", {}).get("postgresql_include")
+    assert {
+        fk["name"]: (fk["constrained_columns"], fk["referred_table"], fk["referred_columns"])
+        for fk in metadata.get_foreign_keys(TABLE)
+    } == {name: ([column], target, ["id"]) for name, (column, target) in FOREIGN_KEYS.items()}
+    rules = identity_db.execute(
+        text("""
+        SELECT conname, confupdtype, confdeltype, condeferrable, condeferred
+        FROM pg_constraint
+        WHERE conrelid = 'public.runtime_sessions'::regclass AND contype = 'f'
+    """)
+    )
+    assert {tuple(row) for row in rules} == {
+        (name, "a", "a", False, False) for name in FOREIGN_KEYS
+    }
+    assert [
+        (
+            index["name"],
+            index["column_names"],
+            index["unique"],
+            index.get("dialect_options", {}).get("postgresql_using", "btree"),
+        )
+        for index in metadata.get_indexes(TABLE)
+    ] == [(INDEX, ["workspace_id"], False, "btree")]
+    assert metadata.get_unique_constraints(TABLE) == metadata.get_check_constraints(TABLE) == []
+    model = Base.metadata.tables[TABLE]
+    assert model is RuntimeSession.__table__
+    assert [(c.name, c.nullable) for c in model.columns] == [
+        (c["name"], c["nullable"]) for c in columns
+    ]
+    assert set(model.primary_key.columns.keys()) == {"id"}
+    assert {
+        fk.name: (fk.column_keys, fk.elements[0].target_fullname)
+        for fk in model.foreign_key_constraints
+    } == {name: ([column], f"{target}.id") for name, (column, target) in FOREIGN_KEYS.items()}
+    assert [(i.name, list(i.columns.keys()), i.unique) for i in model.indexes] == [
+        (INDEX, ["workspace_id"], False)
+    ]
+
+
+@pytest.fixture
+def session_targets(identity_db, owner_graph):
+    owner, workspace, _ = owner_graph
+    task = Task(workspace_id=workspace.id)
+    agent = AgentDefinition(workspace_id=workspace.id, owner_id=owner.id)
+    identity_db.add_all([task, agent])
+    identity_db.flush()
+    return workspace, task, agent
+
+
+def test_optional_links_and_repeat_attempts(identity_db, session_targets):
+    workspace, task, agent = session_targets
+    linked = {"workspace_id": workspace.id, "task_id": task.id, "agent_definition_id": agent.id}
+    rows = [
+        RuntimeSession(**linked),
+        RuntimeSession(**linked),
+        RuntimeSession(workspace_id=workspace.id),
+    ]
+    identity_db.add_all(rows)
+    identity_db.flush()
+    stored = identity_db.scalars(select(RuntimeSession)).all()
+    assert {row.id for row in stored} == {row.id for row in rows}
+    assert len(stored) == 3
+    assert sum((row.task_id, row.agent_definition_id) == (task.id, agent.id) for row in stored) == 2
+    assert sum(row.task_id is None and row.agent_definition_id is None for row in stored) == 1
+    assert all(
+        row.workspace_id == workspace.id and row.created_at.utcoffset() is not None
+        for row in stored
+    )
+
+
+@pytest.mark.parametrize(
+    ("column", "sqlstate"),
+    [
+        ("workspace_id", "23502"),
+        ("task_id", "23503"),
+        ("agent_definition_id", "23503"),
+    ],
+)
+def test_required_workspace_and_fk_existence(identity_db, session_targets, column, sqlstate):
+    workspace, _, _ = session_targets
+    values = {"workspace_id": workspace.id, column: None if column == "workspace_id" else uuid4()}
+    with pytest.raises(IntegrityError) as exc, identity_db.begin_nested():
+        identity_db.add(RuntimeSession(**values))
+        identity_db.flush()
+    assert exc.value.orig.sqlstate == sqlstate
+
+
+@pytest.mark.parametrize("target_name", ["task", "agent"])
+def test_fk_preserves_references_on_delete(identity_db, session_targets, target_name):
+    workspace, task, agent = session_targets
+    row = RuntimeSession(workspace_id=workspace.id, task_id=task.id, agent_definition_id=agent.id)
+    identity_db.add(row)
+    identity_db.flush()
+    with pytest.raises(IntegrityError) as exc, identity_db.begin_nested():
+        identity_db.delete(task if target_name == "task" else agent)
+        identity_db.flush()
+    assert exc.value.orig.sqlstate == "23503"
+    identity_db.refresh(row)
+    assert (row.task_id, row.agent_definition_id) == (task.id, agent.id)
+
+
+def test_application_has_no_runtime_session_access():
+    root = Path(__file__).resolve().parents[1] / "app"
+    protected = re.compile(r"\b(?:RuntimeSession|runtime_session|runtime_sessions)\b")
+    catalog_labels = {
+        "RuntimeSession",
+        "runtime_session.started",
+        "runtime_session.completed",
+        "runtime_session.failed",
+        "subject_kind IN ('Task', 'RuntimeSession', 'Result', 'Decision')",
+    }
+    for path in root.rglob("*.py"):
+        module = path.relative_to(root).as_posix()
+        if module == "models/runtime_session.py":
+            continue
+        tree = ast.parse(path.read_text())
+        docstrings = {
+            owner.body[0].value
+            for owner in ast.walk(tree)
+            if isinstance(owner, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+            and ast.get_docstring(owner) is not None
+        }
+        for node in ast.walk(tree):
+            if node in docstrings:
+                continue
+            if module == "models/__init__.py":
+                if (
+                    isinstance(node, ast.ImportFrom)
+                    and node.level == 0
+                    and node.module == "app.models.runtime_session"
+                    and [(a.name, a.asname) for a in node.names] == [("RuntimeSession", None)]
+                ):
+                    continue
+                if isinstance(node, ast.alias) and (node.name, node.asname) == (
+                    "RuntimeSession",
+                    None,
+                ):
+                    continue
+                if isinstance(node, ast.Constant) and node.value == "RuntimeSession":
+                    continue
+            if module == "models/event.py" and isinstance(node, ast.Constant):
+                if isinstance(node.value, str) and node.value in catalog_labels:
+                    continue
+            for _, value in ast.iter_fields(node):
+                if isinstance(value, str):
+                    assert not protected.search(value), (module, node.lineno, value)

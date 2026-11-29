@@ -19,6 +19,7 @@ from app.models.agent_definition import AgentDefinition
 from app.models.audit_record import AuditRecord
 from app.models.enterprise_object import EnterpriseObject
 from app.models.event import Event
+from app.models.runtime_session import RuntimeSession
 from app.models.task import Task
 from app.models.user import User
 from app.models.workspace import Workspace
@@ -29,6 +30,7 @@ __all__ = [
     "AuditRecord",
     "EnterpriseObject",
     "Event",
+    "RuntimeSession",
     "Task",
     "User",
     "Workspace",

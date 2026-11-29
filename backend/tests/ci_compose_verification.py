@@ -19,9 +19,9 @@ from urllib.request import Request, urlopen
 
 REPOSITORY = "ArtheosClub/Bizzi_Project"
 TABLES = ("users", "workspaces", "workspace_memberships", "agent_definitions",
-          "enterprise_objects", "tasks", "audit_records", "events")
-MIGRATION_REVISION = "wp18_01"
-SCHEMA_SHA256 = "cfde18d73b43d4fa6e7cfeda59c91eddf7439863725b641551d02d02986489a2"
+          "enterprise_objects", "tasks", "audit_records", "events", "runtime_sessions")
+MIGRATION_REVISION = "wp21_01"
+SCHEMA_SHA256 = "45730d2bf1523805dfafecf416b08910d75bb97bb8f5f8461d2e9aef00ee6d22"
 EXPECTED_SCHEMA = {'columns': [['agent_definitions', 'id', 'uuid'],
              ['agent_definitions', 'workspace_id', 'uuid'],
              ['agent_definitions', 'phase', 'character varying'],
@@ -56,6 +56,11 @@ EXPECTED_SCHEMA = {'columns': [['agent_definitions', 'id', 'uuid'],
              ['events', 'subject_kind', 'character varying'],
              ['events', 'subject_id', 'uuid'],
              ['events', 'recorded_at', 'timestamp with time zone'],
+             ['runtime_sessions', 'id', 'uuid'],
+             ['runtime_sessions', 'workspace_id', 'uuid'],
+             ['runtime_sessions', 'task_id', 'uuid'],
+             ['runtime_sessions', 'agent_definition_id', 'uuid'],
+             ['runtime_sessions', 'created_at', 'timestamp with time zone'],
              ['tasks', 'id', 'uuid'],
              ['tasks', 'workspace_id', 'uuid'],
              ['tasks', 'phase', 'character varying'],
@@ -91,6 +96,11 @@ EXPECTED_SCHEMA = {'columns': [['agent_definitions', 'id', 'uuid'],
                    'workspaces'],
                   ['fk_events_task_id_tasks', 'events', 'tasks'],
                   ['fk_events_workspace_id_workspaces', 'events', 'workspaces'],
+                  ['fk_runtime_sessions_agent_definition_id_agent_definitions',
+                   'runtime_sessions', 'agent_definitions'],
+                  ['fk_runtime_sessions_task_id_tasks', 'runtime_sessions', 'tasks'],
+                  ['fk_runtime_sessions_workspace_id_workspaces',
+                   'runtime_sessions', 'workspaces'],
                   ['fk_tasks_source_object_id_enterprise_objects',
                    'tasks',
                    'enterprise_objects'],
@@ -165,6 +175,14 @@ EXPECTED_SCHEMA = {'columns': [['agent_definitions', 'id', 'uuid'],
              ['events',
               'uq_events_sequence',
               'CREATE UNIQUE INDEX uq_events_sequence ON public.events USING btree (sequence)'],
+             ['runtime_sessions',
+              'ix_runtime_sessions_workspace_id',
+              'CREATE INDEX ix_runtime_sessions_workspace_id ON '
+              'public.runtime_sessions USING btree (workspace_id)'],
+             ['runtime_sessions',
+              'pk_runtime_sessions',
+              'CREATE UNIQUE INDEX pk_runtime_sessions ON public.runtime_sessions '
+              'USING btree (id)'],
              ['tasks',
               'ix_tasks_source_object_id',
               'CREATE INDEX ix_tasks_source_object_id ON public.tasks USING btree '
@@ -212,6 +230,7 @@ EXPECTED_SCHEMA = {'columns': [['agent_definitions', 'id', 'uuid'],
             'audit_records',
             'enterprise_objects',
             'events',
+            'runtime_sessions',
             'tasks',
             'users',
             'workspace_memberships',

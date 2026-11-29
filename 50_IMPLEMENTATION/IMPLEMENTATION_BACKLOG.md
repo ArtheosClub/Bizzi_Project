@@ -774,12 +774,49 @@ no approved source. This amendment blocks implementation because the
 authoritative source is missing — not because ADW-06 has been
 established as that source.
 
-## WP21 — RuntimeSession Model 🔴
+## WP21 — RuntimeSession Model 🟡
 
-- **Goal**: session lifecycle and links to task, agent, context.
-- **Dependencies**: WP14 (🟡 — specifically WP14's deferred runtime/
+**A-16 foundation only.** Approved by the Project Owner under Р-21, record
+`BIZZI-OWNER-PACKET-K-R21-R22-2026-11-29`. A-16 rev2 SHA-256
+`0b86c0dd3dc2186742af4c354278dae895539ec4dbaa62a1c283bac251a3e9c6`.
+
+- **Goal**: workspace-scoped RuntimeSession identity with optional typed links
+  to Task (D09 R5) and AgentDefinition (R12).
+- **Dependencies**: WP08 ORM/migrations, WP12a Workspace, WP14 A-10
+  AgentDefinition foundation, WP15 A-04 Task foundation, D09 R5/R12 and
+  ADR-0004. WP18 A-15 is delivered (Q-053 and Q-054). WP14's deferred
+  runtime/configuration remainder (R12 §7, ADR-0013, GC-001/ADW-05) is
+  removed as a blocker for the schema foundation only. The foundation
+  needs no Provider/Model resolution or EventService call.
+- **Deliverables**: one registered model and migration `wp21_01` after
+  `wp18_01`, with the five fields and simple typed foreign keys fixed
+  by A-16 rev2. Includes schema tests and synchronized verification pins.
+- **Definition of Done**: exact Owner-approved schema, clean migrations
+  and tests, R-15 evidence, exact-head hosted CI and independently
+  authorized Record L. Completion applies to the foundation.
+- **Acceptance Criteria**: exactly the A-16 rev2 schema, zero application
+  writers and no public surface. Rollback-only synthetic fixtures use
+  same-Workspace targets or null references. WP21 stays 🟡 while its
+  remainder is open.
+- **Estimated Complexity**: L.
+- **Risk**: High — Workspace agreement, historical fixity and creation
+  authority remain to be addressed by a future admitted creator. R12 is
+  approved and A-15 delivered; WP14's runtime/configuration remainder
+  remains a blocker for WP21 runtime, lifecycle and creation.
+- **Owner**: Project Owner (A-16 scope and decisions for the deferred
+  remainder), then Engineering.
+
+**Deferred remainder.** Session lifecycle, creation authority, context
+and other runtime links, attribution, Provider/Model resolution and
+session Event enablement remain outside A-16. WP27, WP31 and Gate D
+retain their current readiness.
+
+**Original backlog wording replaced by A-16** (formatting omitted):
+
+```text
+- Dependencies: WP14 (🟡 — specifically WP14's deferred runtime/
   configuration remainder, not its schema foundation), WP15, WP18 (🔴).
-- **Deliverables**: blocked on three independent prerequisite classes:
+- Deliverables: blocked on three independent prerequisite classes:
   WP18's Event-model block; the unresolved RuntimeSession ↔
   AgentDefinition relationship, which ADR-0013 explicitly leaves outside
   D09 and requires a separate Class A architecture decision; and WP14's
@@ -787,20 +824,13 @@ established as that source.
   Provider/Model resolution under GC-001/ADW-05). The `AgentDefinition`
   schema foundation is now authorized, but none of those three blockers
   is resolved by A-10.
-- **Definition of Done**: not determinable until WP18 is unblocked, the
+- Definition of Done: not determinable until WP18 is unblocked, the
   RuntimeSession ↔ AgentDefinition relationship has an explicit approved
   architecture decision, and the WP14 deferred runtime/configuration
   concerns required by WP21 are resolved.
-- **Acceptance Criteria**: not determinable until all three prerequisite
+- Acceptance Criteria: not determinable until all three prerequisite
   classes above are resolved.
-- **Estimated Complexity**: L.
-- **Risk**: High — Critical Path; WP18 remains directly blocked; the
-  RuntimeSession ↔ AgentDefinition relationship remains an independent
-  architecture blocker under ADR-0013; and GC-001/ADW-05 still govern
-  WP14's relevant runtime/configuration remainder even though WP14's
-  schema foundation is unblocked.
-- **Owner**: Project Owner (RuntimeSession ↔ AgentDefinition decision,
-  GC-001, ADW-05, and WP18's governing unblock), then Engineering.
+```
 
 ## WP22 — API Error and Response Standard 🟢
 

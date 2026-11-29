@@ -36,7 +36,7 @@ def summary():
         "runner_environment": "github-hosted", "image": "postgres:18.4-alpine",
         "container_id": "c" * 64, "project": "bizzi-ci-1-1", "network": "bizzi-ci-1-1_default",
         "storage_kind": "tmpfs", "system_identifier": "123", "host": "postgres-test",
-        "port": 5432, "database": "bizzi_test", "role": "bizzi", "migration_revision": "wp18_01",
+        "port": 5432, "database": "bizzi_test", "role": "bizzi", "migration_revision": "wp21_01",
         "schema_sha256": SCHEMA_SHA256, "schema_match": True,
         "table_counts": dict.fromkeys(TABLES, 0), "health_status": 200,
         "intake_unavailable": True, "observed_utc": "2026-10-13T00:00:00+00:00",
@@ -115,11 +115,11 @@ def test_adverse_metadata_never_passes(change):
 @pytest.mark.parametrize(
     "field,stale_value",
     [
-        ("migration_revision", "adw02_02"),
-        ("schema_sha256", "7cb3f7528256b430cbb1ce57af9ef6ff391e0cb83ee8ff2b7721326ab919f4e2"),
+        ("migration_revision", "wp18_01"),
+        ("schema_sha256", "cfde18d73b43d4fa6e7cfeda59c91eddf7439863725b641551d02d02986489a2"),
     ],
 )
-def test_old_wp18_compose_summary_contract_is_refused(field, stale_value):
+def test_stale_wp18_compose_summary_contract_is_refused(field, stale_value):
     value = summary()
     value[field] = stale_value
     with pytest.raises(EvidenceRefused, match="^summary-value$"):
@@ -215,7 +215,7 @@ def mocked_collection(tmp_path, monkeypatch):
     collector = Collector(tmp_path / "fresh", context())
     state = {"migrated": False, "address": [["127.0.0.1", 5432]],
              "identity": [["bizzi_test", "bizzi"]], "system": "123",
-             "schema": deepcopy(EXPECTED_SCHEMA), "rows": 0, "events": 0,
+             "schema": deepcopy(EXPECTED_SCHEMA), "rows": 0, "events": 0, "runtime_sessions": 0,
              "health": 200, "intake": 404}
 
     def command(argv, **kwargs):
@@ -245,7 +245,8 @@ def mocked_collection(tmp_path, monkeypatch):
         if statement == QUERIES["revisions"]:
             return [[v] for v in state["schema"]["revisions"]]
         assert statement in {"SELECT count(*) FROM " + name for name in TABLES}
-        return [[state["events"] if statement == "SELECT count(*) FROM events" else state["rows"]]]
+        table = statement.removeprefix("SELECT count(*) FROM ")
+        return [[state[table] if table in {"events", "runtime_sessions"} else state["rows"]]]
 
     def http(request, **kwargs):
         if isinstance(request, str):
@@ -277,13 +278,15 @@ def test_complete_mocked_collection_checks_schema_health_and_intake(mocked_colle
     assert json.loads((collector.root / "PUBLIC_SUMMARY.json").read_text()) == result
     assert result["host"] == "postgres-test" and result["port"] == 5432
     assert result["schema_match"] and result["table_counts"] == dict.fromkeys(TABLES, 0)
-    assert result["migration_revision"] == "wp18_01" and result["table_counts"]["events"] == 0
+    assert result["migration_revision"] == "wp21_01"
+    assert result["table_counts"]["events"] == result["table_counts"]["runtime_sessions"] == 0
 
 
 @pytest.mark.parametrize("case,reason", [
     ("identity", "destination"), ("address", "destination"),
     ("missing_event_schema", "schema"), ("extra_event_schema", "schema"),
-    ("old_revision", "schema"), ("rows", "rows"), ("event_rows", "rows"),
+    ("missing_session_fk", "schema"), ("old_revision", "schema"),
+    ("rows", "rows"), ("event_rows", "rows"), ("session_rows", "rows"),
     ("health", "health"), ("intake", "intake"),
 ])
 def test_collection_preserves_adverse_findings(mocked_collection, case, reason):
@@ -298,12 +301,17 @@ def test_collection_preserves_adverse_findings(mocked_collection, case, reason):
         )
     elif case == "extra_event_schema":
         state["schema"]["columns"].append(["events", "unexpected", "uuid"])
+    elif case == "missing_session_fk":
+        foreign_keys = state["schema"]["foreign_keys"]
+        foreign_keys.remove(next(row for row in foreign_keys if row[1] == "runtime_sessions"))
     elif case == "old_revision":
-        state["schema"]["revisions"] = ["adw02_02"]
+        state["schema"]["revisions"] = ["wp18_01"]
     elif case == "rows":
         state["rows"] = 1
     elif case == "event_rows":
         state["events"] = 1
+    elif case == "session_rows":
+        state["runtime_sessions"] = 1
     elif case == "health":
         state["health"] = 503
     else:
