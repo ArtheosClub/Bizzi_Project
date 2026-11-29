@@ -63,3 +63,4 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0018](0018-compose-synthetic-execution-boundary.md) | Synthetic execution boundary including compose migration/health | Superseded by ADR-0019 |
 | [0019](0019-main-push-ci-reinstatement.md) | Event-discriminated PR and main-push synthetic CI | Accepted — PR-head clause superseded by ADR-0020 |
 | [0020](0020-same-repository-wp-pr-ci-admission.md) | Admit same-repository WP pull requests to synthetic CI | Accepted |
+| [0021](0021-bounded-synthetic-task-created-emission.md) | Place `task.created` emission in TaskService for bounded synthetic intake (P4-A17) | Accepted |

@@ -21,6 +21,11 @@ MATRIX = {
         "app.services.enterprise_object_service",
         "app.services.business_request_intake_service",
     },
+    "app.services.event_service": {
+        "app.services.event_service",
+        "app.services.task_service",
+    },
+    "app.repositories.event_repository": {"app.services.event_service"},
     "app.repositories.task_repository": {"app.services.task_service"},
     "app.repositories.enterprise_object_repository": {"app.services.enterprise_object_service"},
 }

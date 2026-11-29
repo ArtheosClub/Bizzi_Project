@@ -22,6 +22,7 @@ from app.models.task import PHASE_ACTIVE, Task
 from app.repositories import task_repository
 from app.services.audit_actions import TASK_CREATED
 from app.services.audit_service import AuditService, validate_actor
+from app.services.event_service import EventService
 
 
 class TaskService:
@@ -51,5 +52,12 @@ class TaskService:
             },
             expected_workspace_id=workspace_id,
             actor_context=actor_context,
+        )
+        EventService.record(
+            session,
+            event_type="task.created",
+            subject=obj,
+            task=obj,
+            workspace_id=workspace_id,
         )
         return obj.id

@@ -251,6 +251,10 @@ remainder, the same split shape WP16 carries after A-03.
 
 ## WP15 — Task Model and Lifecycle 🟢
 
+### A-17 — bounded synthetic Task creation event
+
+Owner decision Р-22 adds one same-transaction `task.created` Domain Event after the Task audit in `TaskService.create` for the admitted WP23 synthetic intake. [ADR-0021](../docs/adr/0021-bounded-synthetic-task-created-emission.md) records the placement and the P4-A17 scope. The A-14 publication record below remains the historical baseline.
+
 ### A-14 — publication disposition of bounded synthetic MVP
 
 Publication authority is the separately recorded Owner adoption of these exact
@@ -827,6 +831,8 @@ established as that source.
 - **Owner**: Engineering.
 
 ## WP23 — Business Request Intake API 🟢
+
+Under A-17 / P4-A17 ([ADR-0021](../docs/adr/0021-bounded-synthetic-task-created-emission.md)), the endpoint-owned synthetic transaction also contains the required `task.created` Event. Event refusal or failure rolls back the entire transaction. Transaction lifecycle, response, rejection precedence, and expiry remain as defined by the admitted synthetic contract.
 
 Current bounded synthetic disposition: see A-14 in WP15 and the plan. Older
 schema/workshop readiness text below is retained historical baseline, not a
