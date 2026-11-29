@@ -65,11 +65,12 @@ def _values(task, event_type="task.created", kind="Task"):
     }
 
 
-def test_event_migration_is_the_single_head():
+def test_event_migration_precedes_runtime_session_foundation():
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
     assert script.get_revision("wp18_01").down_revision == "adw02_02"
-    assert script.get_heads() == ["wp18_01"]
+    assert script.get_revision("wp21_01").down_revision == "wp18_01"
+    assert script.get_heads() == ["wp21_01"]
 
 
 def test_event_schema_is_exact(identity_db):
@@ -139,6 +140,13 @@ def test_database_rejects_unknown_or_wrong_pairs(
 def test_service_refuses_each_valid_but_disabled_type(identity_db, task_pair, event_type):
     with pytest.raises(ValueError, match="not enabled"):
         _record(identity_db, task_pair[0], event_type=event_type)
+
+
+def test_service_accepts_exactly_the_three_task_types(identity_db, task_pair):
+    task, _ = task_pair
+    for event_type in TYPES_BY_KIND["Task"]:
+        _record(identity_db, task, event_type=event_type)
+    assert set(identity_db.scalars(select(Event.event_type))) == set(TYPES_BY_KIND["Task"])
 
 
 def test_service_checks_workspace_linkage_and_kind(identity_db, task_pair):

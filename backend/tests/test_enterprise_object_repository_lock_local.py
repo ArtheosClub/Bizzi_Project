@@ -23,7 +23,7 @@ from app.core.preproduction_guard import (
     require_test_destination,
     resolve_policy,
 )
-from app.models import AuditRecord, EnterpriseObject, User, Workspace
+from app.models import AuditRecord, EnterpriseObject, RuntimeSession, User, Workspace
 from app.repositories import enterprise_object_repository as repository
 
 PREPARATION_ID = "MVP-OPTION-L-IMPLEMENTATION-2026-10-08"
@@ -267,11 +267,11 @@ def engine():
             "bizzi_test", "bizzi"
         )
         revisions = connection.execute(text("SELECT version_num FROM alembic_version"))
-        assert revisions.scalars().all() == ["wp18_01"]
+        assert revisions.scalars().all() == ["wp21_01"]
         from app.models import AgentDefinition, Event, Task, WorkspaceMembership
 
         for model in (User, Workspace, EnterpriseObject, WorkspaceMembership,
-                      AuditRecord, Task, AgentDefinition, Event):
+                      AuditRecord, Task, AgentDefinition, Event, RuntimeSession):
             assert connection.scalar(select(func.count()).select_from(model)) == 0
     yield engine
     engine.dispose()
@@ -302,7 +302,7 @@ def _verify_lock_fixture(session, user_id, workspace_id, object_id):
 
     require_session(session)
     models = [User, Workspace, EnterpriseObject, WorkspaceMembership, AuditRecord,
-              Task, AgentDefinition, Event]
+              Task, AgentDefinition, Event, RuntimeSession]
     counts = {model.__tablename__: session.scalar(select(func.count()).select_from(model))
               for model in models}
     expected = {model.__tablename__: int(model in (User, Workspace, EnterpriseObject))

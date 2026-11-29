@@ -26,6 +26,7 @@
     "tests/test_health.py",
     "tests/test_preproduction_guard.py",
     "tests/test_request_id.py",
+    "tests/test_runtime_session_foundation.py",
     "tests/test_synthetic_execution_boundary.py",
     "tests/test_task_model.py",
     "tests/test_task_persistence.py",
