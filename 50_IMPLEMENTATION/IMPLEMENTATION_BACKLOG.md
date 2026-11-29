@@ -905,14 +905,18 @@ claim that the current synthetic implementation grants production scope.
 
 - **Goal**: provider-independent interface returns a structured test
   response.
-- **Dependencies**: WP09, WP25 (🟡); **also directly requires GC-001
-  resolution** — the same Critical Path root cause as WP14, not merely
-  inherited.
-- **Deliverables**: blocked until the `Provider`/`Model` catalog shape is
-  approved.
+- **Dependencies**: WP09 and WP25 (🟡); ADW-05 and separate
+  product-runtime admission remain open. Р-27 satisfies the GC-001
+  target-shape prerequisite only.
+- **Deliverables**: the `Provider`/`Model` catalog has a provisional
+  target shape under GC-001. Option D defers realization. WP26 remains
+  blocked on its remaining dependencies and applicable product-runtime
+  admission.
 - **Estimated Complexity**: L.
 - **Risk**: High — Critical Path, direct dependency on GC-001/ADW-05.
 - **Owner**: Project Owner (GC-001, ADW-05) → Engineering.
+
+Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ACR_GC001_ADW05_2026-11-29_rev5.md`, SHA-256 `ee9149b1e7e7266a5b181883087228629263c1a5e142f1c89841591db1f9278d`. Recording receipt SHA-256 `afe0411af700bf19517b9003414d004e865e05e912d5ef857e3be81d495f7958`.
 
 ## WP27 — Agent Runtime Execution 🔴
 

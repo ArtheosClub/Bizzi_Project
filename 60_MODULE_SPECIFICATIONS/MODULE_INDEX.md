@@ -50,13 +50,15 @@ Neither identifier SHALL be removed in favor of the other.
 
 ## MVP Scope Note
 
-**MS-007 (AI) is deferred out of MVP scope** by Project Owner decision
-(2026-07-28), pending resolution of Outstanding Item OI-001 (the
-unapproved Provider/Model catalog-scope proposal and the unwritten
-ADW-05 domain workshop). It is deferred, not cancelled — its
-specification is retained in full. No other module's MVP delivery SHALL
-be made dependent on it. See `MS-007_AI/README.md` for the full
-rationale.
+**MS-007 (AI) remains deferred post-MVP** under the Project Owner decision
+of 2026-07-28, pending resolution of OI-001. GC-001 has a provisional target shape and deferred realization. ADW-05
+remains unwritten. No other module's MVP delivery may depend on MS-007.
+Under MB-1, Gate D's bounded single-agent WP24–WP27 path is outside
+MS-007. Gate D WP scopes and ADW-05 govern orchestration. MS-012 is a
+provisional candidate for provider-adapter transport only, pending
+confirmation and scope approval. See `MS-007_AI/README.md` for the boundary.
+
+Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ACR_GC001_ADW05_2026-11-29_rev5.md`, SHA-256 `ee9149b1e7e7266a5b181883087228629263c1a5e142f1c89841591db1f9278d`. Recording receipt SHA-256 `afe0411af700bf19517b9003414d004e865e05e912d5ef857e3be81d495f7958`.
 
 The remaining eleven modules are unaffected by that deferral.
 

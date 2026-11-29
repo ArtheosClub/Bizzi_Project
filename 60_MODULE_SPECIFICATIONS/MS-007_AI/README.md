@@ -19,18 +19,26 @@ template conformance before proceeding to Review and Approval.
 > this specification is retained in full and unmodified below, and the
 > module re-enters scope when the blocking conditions clear.
 >
-> **Why**: MS-007 is blocked by Outstanding Item **OI-001** — the
-> Provider/Model catalog-scope proposal (`GC-001` in
-> `50_IMPLEMENTATION/GATE_C_ARCHITECTURE_DECISION_PROPOSALS.md`) remains
-> unapproved, and **ADW-05** (Agent/Provider/Model domain semantics)
-> remains unwritten. Together these block `AgentDefinition` and
-> `RuntimeSession`, and neither can be specified in detail until they
-> resolve (see §13, §14 below, which already recorded this).
+> **Why**: Outstanding Item **OI-001** remains open. GC-001 has a
+> provisional target shape and deferred realization. ADW-05 remains
+> unwritten. The responsibilities in this specification remain deferred
+> under the approved boundary below.
 >
 > **Effect**: no implementation of this module SHALL commence, and no
 > other module's MVP delivery SHALL be made dependent on it. Resolving
 > OI-001 is the precondition for lifting this deferral — it is not lifted
 > by the passage of time or by this document alone.
+>
+> **MVP scope exclusion (MB-1).** Gate D's bounded single-agent path in
+> WP24–WP27 is outside MS-007: one AgentDefinition, one session at a time,
+> and one provider-adapter boundary, with no tools, delegation or
+> multi-agent coordination. Gate D WP scopes govern this orchestration
+> under ADW-05 decisions. MS-012 is a provisional candidate for
+> provider-adapter transport only, pending ADW-05 confirmation and later
+> scope approval. This exclusion transfers no data ownership, adds no API
+> dependency, and grants no implementation.
+>
+> Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ACR_GC001_ADW05_2026-11-29_rev5.md`, SHA-256 `ee9149b1e7e7266a5b181883087228629263c1a5e142f1c89841591db1f9278d`. Recording receipt SHA-256 `afe0411af700bf19517b9003414d004e865e05e912d5ef857e3be81d495f7958`.
 
 ---
 

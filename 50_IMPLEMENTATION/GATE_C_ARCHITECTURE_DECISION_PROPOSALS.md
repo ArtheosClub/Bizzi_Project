@@ -1268,7 +1268,7 @@ judgment; included for formal sign-off since §11 listed it as open.
 
 | Decision ID | Title | Recommended Option | Status |
 |---|---|---|---|
-| GC-001 | Provider and Model Catalog Scope | A — Global catalog + workspace-scoped `WorkspaceProviderConfiguration` | Requires Owner Decision |
+| GC-001 | Provider and Model Catalog Scope | A — Global catalog + workspace-scoped `WorkspaceProviderConfiguration` | Selected as target shape A; realization deferred (ACR rev5) |
 | GC-002 | Composite Foreign Keys for Cross-Workspace Consistency | B — Composite FKs for AuditRecord/ContextPackage/RuntimeSession/Event; invariant + tests elsewhere | Proposed |
 | GC-003 | Membership Invitation Row Occupancy | A — Invitation occupies the membership row immediately | Requires Owner Decision |
 | GC-004 | Membership Role Model | A — Single `role` column, one role per membership | Proposed |
@@ -1279,12 +1279,21 @@ judgment; included for formal sign-off since §11 listed it as open.
 | GC-009 | Retention Policy for Revoked Memberships / Audit Records | A — Indefinite retention, defer policy | Requires Owner Decision |
 | GC-010 | Index/Query Benchmarking Requirement | A — Approve matrix as specified, validate empirically later | Proposed |
 
-**No decision above is Approved.** Every row requires explicit
-project-owner sign-off — the "Proposed" vs. "Requires Owner Decision"
-split reflects only whether a genuine open question or business-risk
-judgment call remains beyond the architectural recommendation itself (see
-each proposal's "Questions Requiring Owner Approval"), not a difference in
-confidence in the recommendation.
+GC-001 Alternative A is selected as the provisional target shape, pending
+ADW-05 stage 1. Option D defers realization until planning the first real
+provider for product runtime, with separate design and approval before use.
+Open design questions include columns, policies, catalog population and
+permissions. The historical proposal remains as drafted. The MVP includes
+no admin API for the catalog.
+
+Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ACR_GC001_ADW05_2026-11-29_rev5.md`, SHA-256 `ee9149b1e7e7266a5b181883087228629263c1a5e142f1c89841591db1f9278d`. Recording receipt SHA-256 `afe0411af700bf19517b9003414d004e865e05e912d5ef857e3be81d495f7958`.
+
+The other rows require explicit project-owner sign-off. The "Proposed"
+vs. "Requires Owner Decision" split reflects only whether a genuine open
+question or business-risk judgment call remains beyond the architectural
+recommendation itself (see each proposal's "Questions Requiring Owner
+Approval"). It does not signal a difference in confidence in the
+recommendation.
 
 **Governance cross-reference (2026-07-23):** GC-002's persistence-enforcement
 scope is distinct from, and subordinate to, D09 (Relationship Model,

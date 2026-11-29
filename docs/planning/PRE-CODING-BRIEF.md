@@ -252,6 +252,9 @@ Restructure/interpret the WP plan as five gates, not a flat 0–93 sequence:
   except Auth/identity, where the workspace relationship lives on a
   `WorkspaceMembership` join entity rather than a flat field on `User` —
   confirmed shape in `docs/c4/C3_COMPONENT.md` "Multi-tenancy" section.
+  The provisional global Provider/Model target in GC-001 would require a
+  future narrow ADR-0004 exception before table realization. The current
+  Workspace rule applies in full. Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ACR_GC001_ADW05_2026-11-29_rev5.md`, SHA-256 `ee9149b1e7e7266a5b181883087228629263c1a5e142f1c89841591db1f9278d`. Recording receipt SHA-256 `afe0411af700bf19517b9003414d004e865e05e912d5ef857e3be81d495f7958`.
 
 **Gate D — First Vertical Slice** (WP23–WP32)
 - Create request → create task → assign one agent → build context → execute → return result → human approve/reject → store decision → emit event → display result
