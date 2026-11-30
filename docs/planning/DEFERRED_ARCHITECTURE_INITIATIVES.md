@@ -141,6 +141,22 @@ separately approved.
 
 Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ACR_GC001_ADW05_2026-11-29_rev5.md`, SHA-256 `ee9149b1e7e7266a5b181883087228629263c1a5e142f1c89841591db1f9278d`. Recording receipt SHA-256 `afe0411af700bf19517b9003414d004e865e05e912d5ef857e3be81d495f7958`.
 
+## D-16 — Distinct Actors per agent role (Р-39 β)
+
+Target direction: distinct Actors for agent roles (for example lawyer, logistician, accountant, secretary), each with its own permissions. MVP uses one platform runtime service Actor (α) and keeps the Actor kind extensible; past attribution is never rewritten. **Reopen when:** a second agent role is admitted, or an agent must perform a governed act itself (tools, delegation, validation, selection, orchestration). Needs its own ADW-05, ADW-02 and ADW-03 decisions. ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
+
+## D-17 — Agent capability model and selection among several definitions
+
+MVP: one agent role, no capabilities model, exactly one `active` AgentDefinition. **Reopen when:** a second agent role is admitted, or a demonstrated need to choose among several AgentDefinitions. ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
+
+## D-18 — AgentInstance
+
+MVP: none; a session executes under an AgentDefinition (R12). **Reopen when:** the first need for two simultaneously usable, differently configured executable instances of the same AgentDefinition in one Workspace. A canonical AgentInstance target needs a Class A D09 amendment. ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
+
+## D-19 — Configuration versioning (Р-40 E2)
+
+MVP pins effective configuration in the session start record (E1). **Reopen when:** a consumer needs configuration version history independent of sessions; requires a retention design (ADW-05 + ADW-08). Owner decision Р-40 (`BIZZI-OWNER-PACKET-V-R40-2026-11-30`), 2026-11-30. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ADW05_BLOCK4_RESOLUTION_CONFIGURATION_TOOLS_CONTEXT_2026-11-30_rev2.md`, SHA-256 `08fe498c04fbe09e9769a8b36978492066cfe12200f6cc998bcc4324f983a762`. Recording receipt SHA-256 `4c3a24652d708c9cb22ea60af3adf316642fab507aeb61d271eada00e2a99330`.
+
 ---
 
 ## Explicitly not doing

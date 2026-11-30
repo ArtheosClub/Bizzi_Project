@@ -144,6 +144,8 @@ A provider or model can be swapped without changing `AgentDefinition`
 identity. `RuntimeSession` is disposable; `AgentDefinition`/`AgentInstance`
 configuration is not.
 
+For the MVP agent path: no AgentInstance; a session executes under an AgentDefinition (R12). Provider/Model identity semantics follow GC-001 A as ratified at Tier 2; effective configuration is pinned at session start. See `00_ARCHITECTURE/05_RUNTIME/AGENT_RUNTIME.md` §§3, 7. ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
+
 ### 5.2 Context survives session termination
 
 An agent session is disposable; context is not. When a `RuntimeSession`

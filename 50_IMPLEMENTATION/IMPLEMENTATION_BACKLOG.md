@@ -249,6 +249,8 @@ remainder, the same split shape WP16 carries after A-03.
   architecturally undecided is blocking this WP's schema-foundation
   scope," not "fully complete end-to-end."
 
+ADW-05 Stage 1: AgentDefinition creation is a human-performed `owner` action through one admitted service; only `active` definitions are selectable and usable; capabilities are deferred and permissions are not an AgentDefinition attribute (wording correction by its own amendment). This note admits nothing: see the cumulative admission gates in `00_ARCHITECTURE/05_RUNTIME/AGENT_RUNTIME.md` §5 (table) and §6 (B3-6). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
+
 ## WP15 — Task Model and Lifecycle 🟢
 
 ### A-17 — bounded synthetic Task creation event
@@ -845,6 +847,8 @@ retain their current readiness.
   classes above are resolved.
 ```
 
+ADW-05 Stage 1 decides the session lifecycle (`running` → `concluded`; disposition `completed`/`failed`), significant transition records, version guard, replay and reconciliation rules, retries as new sessions, exactly one Task on the MVP path, and the pinned effective configuration (chapter §§4, 7). This note admits nothing: see the cumulative admission gates in `00_ARCHITECTURE/05_RUNTIME/AGENT_RUNTIME.md` §5 (table) and §6 (B3-6). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
+
 ## WP22 — API Error and Response Standard 🟢
 
 - **Goal**: consistent errors, validation responses, request IDs,
@@ -905,6 +909,8 @@ claim that the current synthetic implementation grants production scope.
   not its now-unblocked schema foundation.
 - **Owner**: Project Owner → Engineering.
 
+ADW-05 Stage 1: exactly one `active` AgentDefinition, selected at the start of a human-requested run and revalidated at session start; no persisted assignment; realizes WP02's Chief Orchestrator step for MVP (Р-38 B2-9). Selection is not authorization (chapter §5). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
+
 ## WP25 — Minimal Context Assembly 🟡
 
 - **Goal**: task and related object produce a valid context package.
@@ -913,6 +919,8 @@ claim that the current synthetic implementation grants production scope.
 - **Estimated Complexity**: M.
 - **Risk**: High — inherits the block.
 - **Owner**: Engineering, after WP24 clears.
+
+ADW-05 Stage 1: an attempt consumes context only as an immutable input from durable sources supplied before start (chapter §8, B4-7). WP25 stays blocked through WP20 (A-06); this note authorizes no context relationship. Owner decision Р-40 (`BIZZI-OWNER-PACKET-V-R40-2026-11-30`), 2026-11-30. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ADW05_BLOCK4_RESOLUTION_CONFIGURATION_TOOLS_CONTEXT_2026-11-30_rev2.md`, SHA-256 `08fe498c04fbe09e9769a8b36978492066cfe12200f6cc998bcc4324f983a762`. Recording receipt SHA-256 `4c3a24652d708c9cb22ea60af3adf316642fab507aeb61d271eada00e2a99330`.
 
 ## WP26 — LLM Provider Adapter 🔴
 
@@ -931,6 +939,8 @@ claim that the current synthetic implementation grants production scope.
 
 Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ACR_GC001_ADW05_2026-11-29_rev5.md`, SHA-256 `ee9149b1e7e7266a5b181883087228629263c1a5e142f1c89841591db1f9278d`. Recording receipt SHA-256 `afe0411af700bf19517b9003414d004e865e05e912d5ef857e3be81d495f7958`.
 
+**2026-11-30:** ADW-05 ratified GC-001 A identity semantics and confirmed MS-012 as provider-adapter transport only (superseding "ADW-05 … remain open" above for those two points only). WP26 still depends on WP09 and WP25 and on its independent product-runtime admission (Р-27 D4). Under D-15 (Р-27 D2), the scoped design must be prepared when the first real provider is planned for product runtime and approved before its use; the ADR-0004 exception applies where tables are introduced. Owner decision Р-40 (`BIZZI-OWNER-PACKET-V-R40-2026-11-30`), 2026-11-30. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ADW05_BLOCK4_RESOLUTION_CONFIGURATION_TOOLS_CONTEXT_2026-11-30_rev2.md`, SHA-256 `08fe498c04fbe09e9769a8b36978492066cfe12200f6cc998bcc4324f983a762`. Recording receipt SHA-256 `4c3a24652d708c9cb22ea60af3adf316642fab507aeb61d271eada00e2a99330`.
+
 ## WP27 — Agent Runtime Execution 🔴
 
 - **Goal**: one controlled session executes and stores output.
@@ -941,6 +951,8 @@ Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. Ex
 - **Estimated Complexity**: XL.
 - **Risk**: High.
 - **Owner**: Engineering, after all upstream Critical Path items clear.
+
+ADW-05 Stage 1 decides C7 semantically (configuration pinned at start, observed facts at conclusion) and the durable output hand-off (chapter §§7, 9). WP27 still depends on WP17, WP21, WP25 (through WP20) and WP26; its admission must define the mismatch/unobserved-model rule before provider use. This note admits nothing: see the cumulative admission gates in `00_ARCHITECTURE/05_RUNTIME/AGENT_RUNTIME.md` §5 (table) and §6 (B3-6). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
 
 ## WP28 — Structured Recommendation Result 🟡
 
@@ -953,6 +965,8 @@ Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. Ex
   not high-risk.
 - **Owner**: Engineering.
 
+ADW-05 Stage 1: one immutable Result per completed session, recorded separately and idempotently from the durable hand-off by the α service Actor once admitted; needs a fixed Result identity and its own D5/Q2-ST audit-subject authority and admitted action (chapter §§6, 9). This note admits nothing: see the cumulative admission gates in `00_ARCHITECTURE/05_RUNTIME/AGENT_RUNTIME.md` §5 (table) and §6 (B3-6). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
+
 ## WP29 — Human Approval Flow 🟡
 
 - **Goal**: approver can approve, reject, or request rework.
@@ -962,6 +976,8 @@ Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. Ex
 - **Estimated Complexity**: M.
 - **Risk**: Medium.
 - **Owner**: Engineering.
+
+ADW-05 Stage 1: a passing validation is required before human approval; review is not approval; approver eligibility and separation of duties are decided by the ADW-03/WP29 policy (chapter §6, B3-9). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
 
 ## WP30 — Decision Record and Events 🟡
 
@@ -982,6 +998,8 @@ Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. Ex
 - **Estimated Complexity**: S–M.
 - **Risk**: Medium — inherits the block, low intrinsic complexity.
 - **Owner**: Engineering.
+
+ADW-05 Stage 1: a concluded session never changes its Task; Task completion remains a separate governed act (chapter §4, B1-9). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
 
 ## WP32 — Internal End-to-End Demo 🟡
 
