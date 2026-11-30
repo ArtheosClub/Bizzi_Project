@@ -39,6 +39,8 @@ template conformance before proceeding to Review and Approval.
 > dependency, and grants no implementation.
 >
 > Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ACR_GC001_ADW05_2026-11-29_rev5.md`, SHA-256 `ee9149b1e7e7266a5b181883087228629263c1a5e142f1c89841591db1f9278d`. Recording receipt SHA-256 `afe0411af700bf19517b9003414d004e865e05e912d5ef857e3be81d495f7958`.
+>
+> **2026-11-30:** ADW-05 Stage 1 is published (`00_ARCHITECTURE/05_RUNTIME/AGENT_RUNTIME.md`). This supersedes, for the published Stage 1 only, "ADW-05 remains unwritten" in the Why paragraph above; GC-001 A identity semantics are ratified at Tier 2 (realization still deferred, D-15); and MS-012 is confirmed as provider-adapter transport only (superseding "pending ADW-05 confirmation" above), with later scope approval still required and MS-012 remaining Draft. OI-001 remains Open, so the Effect paragraph is unchanged: MS-007 remains deferred; its status, dependencies and ownership are unchanged. Owner decision Р-40 (`BIZZI-OWNER-PACKET-V-R40-2026-11-30`), 2026-11-30. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ADW05_BLOCK4_RESOLUTION_CONFIGURATION_TOOLS_CONTEXT_2026-11-30_rev2.md`, SHA-256 `08fe498c04fbe09e9769a8b36978492066cfe12200f6cc998bcc4324f983a762`. Recording receipt SHA-256 `4c3a24652d708c9cb22ea60af3adf316642fab507aeb61d271eada00e2a99330`.
 
 ---
 

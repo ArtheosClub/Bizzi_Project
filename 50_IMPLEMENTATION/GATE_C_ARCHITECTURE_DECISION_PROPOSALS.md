@@ -1288,6 +1288,8 @@ no admin API for the catalog.
 
 Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ACR_GC001_ADW05_2026-11-29_rev5.md`, SHA-256 `ee9149b1e7e7266a5b181883087228629263c1a5e142f1c89841591db1f9278d`. Recording receipt SHA-256 `afe0411af700bf19517b9003414d004e865e05e912d5ef857e3be81d495f7958`.
 
+**2026-11-30:** the identity semantics of GC-001 Alternative A are ratified at Tier 2 (global, secret-free Provider/Model; one Provider per Model; all use through Workspace-scoped enablement). This supersedes "pending ADW-05 stage 1" above for those semantics only. Write policies, D1's undecided items and realization (D-15) are unchanged; the historical proposal remains as drafted. Owner decision Р-40 (`BIZZI-OWNER-PACKET-V-R40-2026-11-30`), 2026-11-30. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ADW05_BLOCK4_RESOLUTION_CONFIGURATION_TOOLS_CONTEXT_2026-11-30_rev2.md`, SHA-256 `08fe498c04fbe09e9769a8b36978492066cfe12200f6cc998bcc4324f983a762`. Recording receipt SHA-256 `4c3a24652d708c9cb22ea60af3adf316642fab507aeb61d271eada00e2a99330`.
+
 The other rows require explicit project-owner sign-off. The "Proposed"
 vs. "Requires Owner Decision" split reflects only whether a genuine open
 question or business-risk judgment call remains beyond the architectural
