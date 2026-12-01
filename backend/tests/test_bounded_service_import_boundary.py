@@ -13,6 +13,8 @@ import pytest
 
 APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
+    "app.services.agent_definition_service": {"app.services.agent_definition_service"},
+    "app.repositories.agent_definition_repository": {"app.services.agent_definition_service"},
     "app.services.task_service": {
         "app.services.task_service",
         "app.services.business_request_intake_service",
@@ -183,6 +185,29 @@ def test_forbidden_import_forms(source, module, package):
     assert violations(source, module, package=package)
     # Apply every fixture equally to the existing EnterpriseObject pair.
     assert violations(source.replace("task", "enterprise_object"), module, package=package)
+
+
+@pytest.mark.parametrize(
+    "source,module,package",
+    [
+        (
+            "from app.services.agent_definition_service import create_agent_definition as create",
+            "app.api.consumer",
+            False,
+        ),
+        ("from . import agent_definition_service as writer", "app.services", True),
+        (
+            "import app.services as s\n"
+            "register(s.agent_definition_service.create_agent_definition)",
+            "app.main",
+            False,
+        ),
+    ],
+)
+def test_a19_forbids_product_import_call_and_reexport(source, module, package):
+    assert violations(source, module, package=package) == {
+        "app.services.agent_definition_service"
+    }
 
 
 def test_intake_has_only_create_calls_and_no_transaction_or_orm_mutation():

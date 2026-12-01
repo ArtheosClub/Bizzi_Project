@@ -386,6 +386,9 @@ CORPUS_SHA256 = {
     'backend/app/repositories/__init__.py': (
         'a7f4ce28f14a68fbd25223aa964da9c5c36d7baeb669ec01caa424f6598c7dbd'
     ),
+    'backend/app/repositories/agent_definition_repository.py': (
+        'ef5c138a38a051c76020e88850270a85b99bdefea722e6290269d31b50cc99d3'
+    ),
     'backend/app/repositories/audit_record_repository.py': (
         '1bedd743606efca51dafdec797af9dc338de00f18fa3df0d6af255b59396b00e'
     ),
@@ -410,11 +413,14 @@ CORPUS_SHA256 = {
     'backend/app/services/__init__.py': (
         'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
     ),
+    'backend/app/services/agent_definition_service.py': (
+        '4c653161ac6d33154e9f2fd684139b61423a9f97c2ea4cdb35d64ef0661e0a61'
+    ),
     'backend/app/services/audit_actions.py': (
-        '4433d0eca5b6a23dc02da490fb704a7c14db711713f64b30b15ad5fe2a3a9c22'
+        '5b05f8a4e3b2c3ce3b0e1b8ac21fb587fea5f81af8b9d091b17b4247ecc6bb68'
     ),
     'backend/app/services/audit_service.py': (
-        'b6071ede934df42423bd0e48a4b4eb23cd264e3bfaa455633b10c072606957d6'
+        '17fc59ecdc7b2baf0a7e75b03c45d93c9c02fbf2652cda5887c59985f4bbf905'
     ),
     'backend/app/services/bootstrap_service.py': (
         'fcb2aa57ab322e3cc6f23accbedd7da6585f4ff66676a1764fbe4315b02acfb4'
@@ -436,6 +442,7 @@ CORPUS_SHA256 = {
     ),
 }
 DELEGATED_CALLERS = {
+    "agent_definition_repository.add": {"agent_definition_service.create_agent_definition"},
     "user_repository.get_by_auth_identity": {
         "identity_service.IdentityService.resolve_actor_context"
     },

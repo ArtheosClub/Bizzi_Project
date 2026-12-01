@@ -5,7 +5,7 @@ ADR-0005 requires audit actions to be named constants, never ad-hoc
 strings, precisely so a repository-wide search can find every place a
 given business event is recorded.
 
-The vocabulary is bounded to A-11's callable slice, not to every
+The vocabulary covers A-11's callable slice and A-19's creation action, not every
 mutation WP13/WP15 will eventually perform. A constant existing here
 authorizes nothing by itself -- the create/update code paths on
 EnterpriseObject and Task remain WP13/WP15 work; this module only names
@@ -25,6 +25,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
 
+from app.models.agent_definition import AgentDefinition
 from app.models.enterprise_object import EnterpriseObject
 from app.models.task import Task
 
@@ -32,6 +33,7 @@ ENTERPRISE_OBJECT_CREATED = "enterprise_object.created"
 ENTERPRISE_OBJECT_UPDATED = "enterprise_object.updated"
 TASK_CREATED = "task.created"
 TASK_UPDATED = "task.updated"
+AGENT_DEFINITION_CREATED = "agent_definition.created"
 
 #: The bounded service-admissibility surface: which actions may be recorded
 #: against which subject type. A-11 grants the authorization; this table only
@@ -44,6 +46,7 @@ ALLOWED_ACTIONS_BY_SUBJECT_TYPE: Final[Mapping[type, frozenset[str]]] = MappingP
     {
         EnterpriseObject: frozenset({ENTERPRISE_OBJECT_CREATED, ENTERPRISE_OBJECT_UPDATED}),
         Task: frozenset({TASK_CREATED, TASK_UPDATED}),
+        AgentDefinition: frozenset({AGENT_DEFINITION_CREATED}),
     }
 )
 

@@ -251,6 +251,19 @@ remainder, the same split shape WP16 carries after A-03.
 
 ADW-05 Stage 1: AgentDefinition creation is a human-performed `owner` action through one admitted service; only `active` definitions are selectable and usable; capabilities are deferred and permissions are not an AgentDefinition attribute (wording correction by its own amendment). This note admits nothing: see the cumulative admission gates in `00_ARCHITECTURE/05_RUNTIME/AGENT_RUNTIME.md` §5 (table) and §6 (B3-6). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
 
+**A-19 — WP14 creation-only writer (Р-43).** One internal operation creates an
+`active` standalone AgentDefinition for the authenticated Workspace owner.
+It uses the existing authorization path and records one
+`agent_definition.created` audit in the caller's transaction under P-A18
+obligations 1–6. The Q07 entry is in the A-19 row and Amendment Approval
+Record of the [WP plan](MVP_WORK_PACKAGE_PLAN.md#amendment-approval-record-a-19).
+Only synthetic tests may call it until a separate product boundary is approved.
+No Event, schema, runtime configuration, capabilities or AgentDefinition
+permissions are added. WP24 cannot depend on product-created definitions
+from this scope. WP14 stays 🟡 with its existing deferred remainder and
+dependencies. Owner record `BIZZI-OWNER-PACKET-X-R43-R44-2026-12-01`; adopted A-19 rev2 SHA-256
+`127e0a0fe5a57422e31d27cf30f714353e162087926e0d20325b05e8659d1915`; receipt SHA-256 `26519f99f5f845f75ddd98d5e3ac9da823356c0eb3ca33846e9241a5cabfd324`.
+
 ## WP15 — Task Model and Lifecycle 🟢
 
 ### A-17 — bounded synthetic Task creation event

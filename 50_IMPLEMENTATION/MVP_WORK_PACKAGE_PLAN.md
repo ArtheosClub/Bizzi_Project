@@ -290,6 +290,7 @@ expected to fall on the same calendar date.
 | A-16 | WP21 | 2026-11-29 | **Approved by Owner, Р-21** | WP21 `🔴` → `🟡` for the five-field RuntimeSession schema foundation with simple typed FKs (record `BIZZI-OWNER-PACKET-K-R21-R22-2026-11-29`; A-16 rev2 SHA-256 `0b86c0dd3dc2186742af4c354278dae895539ec4dbaa62a1c283bac251a3e9c6`). R12 resolves the agent-link prerequisite and A-15 delivers the Event core. WP14's deferred runtime/configuration remainder is removed as a blocker for the foundation only; it still blocks runtime, lifecycle and creation. See the WP21 backlog for scope and original wording. |
 | A-17 | WP15, WP23 | 2026-11-29 | **Approved by Owner, Р-22** | Within the A-14 synthetic intake, `TaskService.create` records exactly one `task.created` after the Task audit. [ADR-0021](../docs/adr/0021-bounded-synthetic-task-created-emission.md) records the placement and bounded P4-A17 decision. The existing endpoint transaction includes the Event and rolls back the entire intake if it fails. A-14 expiry and separate execution admissions remain in force. |
 | A-18 | WP19 | 2026-11-29 | **Approved by Owner, Р-31 / Р-32** | Option A adds two nullable UUID audit subject paths and the seven-path CHECK without admitting writers. P-A18 moves validation, Workspace rejection and atomic rollback evidence from Block 6 §7 step 2 to each kind’s first admitted writer amendment in step 3. WP19 stays 🟡. Record `BIZZI-OWNER-PACKET-P-R31-R32-2026-11-29`, receipt SHA-256 `23aeffe24cbfca74c8dfdfaed8ae07a8fb867412da2b39978e5077c90f6f0206`; A-18 rev2 SHA-256 `cff27be1a40afd567b80922c1d5b6af74520b3f7eacde0d767b4037368fcdb72`. |
+| A-19 | WP14 | 2026-12-01 | **Approved by Owner, Р-43** | Admit one internal human-performed AgentDefinition creation service under Q07 owner-only policy, reading the trusted request scope and auditing the same-transaction typed subject under P-A18. Creation starts in `active`. No endpoint, lifecycle changes, schema, config or Event. WP14 stays 🟡, existing dependency graph preserved. |
 
 **A-01 rationale.** WP13's original criteria were written before D07
 (`D07_STATE_SEMANTICS.md`) was approved and closed on 2026-07-22. D07 §6
@@ -1111,6 +1112,20 @@ Approved Commit or PR: PR #59 (docs/wp18-a15-2026-11-28)
   SHA-256 `c62e62207401f49564a42df0cd1802752b10510c8d88941bf859723cac62f47e`.
 - Condition check: `workflow_BIZZI/queue/reports/Q-021/CHECK_A15_REV1_REV2_DIFF_CODEX.md`,
   SHA-256 `63b8d0d587deceec9955fd169f387ef1d71580ba670fe5e8db76e1802b4ecacd`.
+
+### Amendment Approval Record (A-19)
+
+- Decision: Approved as written (class 2, Р-43); Project Owner, 2026-12-01.
+- Owner record: `BIZZI-OWNER-PACKET-X-R43-R44-2026-12-01`; receipt SHA-256 `26519f99f5f845f75ddd98d5e3ac9da823356c0eb3ca33846e9241a5cabfd324`.
+- Adopted source: `workflow_BIZZI/2026-11-26_audit/DRAFT_WP14_AMENDMENT_A19_AGENT_DEFINITION_CREATION_2026-12-01_rev2.md`; SHA-256 `127e0a0fe5a57422e31d27cf30f714353e162087926e0d20325b05e8659d1915`.
+- Recording verified in Q-167. The A-19 row and this approval record carry the operative Q07 addition. The signed ADW-02 source and all other Q07 entries retain their existing authority.
+
+| Q07 operation | Requester and effective Actor | Target / authorization | Denial |
+|---|---|---|---|
+| `agent_definition.create` | Same authenticated human Workspace `owner`, exact explicit synchronous request | The trusted Workspace for the proposed row. Fresh persisted User, membership and owner facts must match the request context. No role addition or use of the WP17 N-only deferral. | Existing authentication layer returns 401 for missing/invalid credentials. Authenticated denials, including stale, deactivated or mismatched facts, are uniform 404 `not_found` at a separately admitted request boundary. No existence or scope detail. No endpoint or new response shape in this amendment. |
+
+The internal service may be imported and invoked only by its synthetic tests outside its own module. A product caller needs separate admission with the ADW-05 Block 3 §2 proof; WP24 cannot rely on product-created definitions through this scope. The only audit action is `agent_definition.created` under P-A18 1–6. This is an audit action only under ADR-0005; Block 5/A-15 supplies no AgentDefinition creation Event type or emission. No schema, R-15 or dependency changes. WP14 stays 🟡.
+
 
 ## Gate D — First Vertical Slice
 

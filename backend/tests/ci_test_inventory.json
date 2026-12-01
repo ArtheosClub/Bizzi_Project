@@ -1,6 +1,7 @@
 {
   "files": [
     "tests/test_actor_context.py",
+    "tests/test_agent_definition_creation.py",
     "tests/test_agent_definition_model.py",
     "tests/test_agent_definition_persistence.py",
     "tests/test_audit_attribution.py",
