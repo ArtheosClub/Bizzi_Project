@@ -71,7 +71,8 @@ def test_event_migration_precedes_runtime_session_foundation():
     assert script.get_revision("wp18_01").down_revision == "adw02_02"
     assert script.get_revision("wp21_01").down_revision == "wp18_01"
     assert script.get_revision("wp19_02").down_revision == "wp21_01"
-    assert script.get_heads() == ["wp19_02"]
+    assert script.get_revision("wp23_01").down_revision == "wp19_02"
+    assert script.get_heads() == ["wp23_01"]
 
 
 def test_event_schema_is_exact(identity_db):

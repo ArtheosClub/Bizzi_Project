@@ -65,6 +65,7 @@ def test_named_path_refuses_before_query_add_flush(monkeypatch, path, case):
         enterprise_object_repository,
         task_repository,
     )
+    from app.schemas.business_request_intake import BusinessRequestInput
     from app.services.audit_service import AuditService, validate_actor
     from app.services.bootstrap_service import BootstrapService
     from app.services.business_request_intake_service import BusinessRequestIntakeService
@@ -131,7 +132,9 @@ def test_named_path_refuses_before_query_add_flush(monkeypatch, path, case):
         "task_create": lambda: TaskService.create(
             db, workspace_id=ctx.workspace_id, actor_context=ctx
         ),
-        "intake_service": lambda: BusinessRequestIntakeService.create(db, actor_context=ctx),
+        "intake_service": lambda: BusinessRequestIntakeService.create(
+            db, actor_context=ctx, content=BusinessRequestInput(problem_statement="Synthetic")
+        ),
         "task_repository": lambda: task_repository.add(db, Task()),
         "eo_repository": lambda: enterprise_object_repository.add(db, EnterpriseObject()),
         "audit_repository": lambda: audit_record_repository.add(db, AuditRecord()),
@@ -372,7 +375,7 @@ CORPUS_SHA256 = {
         'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
     ),
     'backend/app/api/business_request_intake.py': (
-        '7b15ca5d2a099f7561d051b5be3d8d886ecb586478fedaf86ca63a12d83950a4'
+        'c800939c28052e01fecbc41d599df2d201c1cd03f5f7dca00f957b5f24a62272'
     ),
     'backend/app/api/health.py': (
         'fcc29735819fec8288d87103525ea5b9c3c07683b444b4716344ddb599bff4b3'
@@ -426,10 +429,10 @@ CORPUS_SHA256 = {
         'fcb2aa57ab322e3cc6f23accbedd7da6585f4ff66676a1764fbe4315b02acfb4'
     ),
     'backend/app/services/business_request_intake_service.py': (
-        'd4c819325ab33576a2e995cd73294b964df6fdbd836d7bd170de46c6c1e15434'
+        'e2a6c4bec0ac8291c0841c43e1456b24ec969a4fd58e6a03d6c8b7515514b8ec'
     ),
     'backend/app/services/enterprise_object_service.py': (
-        'a7a367ed10341f0c5f730bb37711b529091efbe242142358ba16476cc384cf9b'
+        '9299d0416481fed1d7f93c4ee70d3b4f57f2321bb7ff3425ceee086d090b0ff5'
     ),
     'backend/app/services/event_service.py': (
         '6acd52f222ae526d7b9a5a0a505e1ba769c01557f88af91b74d28399ba7c52ff'
@@ -438,7 +441,7 @@ CORPUS_SHA256 = {
         '18a5c2ede20bef2290caa7be6e68b95882d3537029e9d4c5aff5dc7aeabc7fa6'
     ),
     'backend/app/services/task_service.py': (
-        'beed4dafaab53deb154d286c63f3c6ec8cd8bbc8157d0355ec197311ac435ac2'
+        '9f08a450715df41a7bbb1de6f47265cea7928fbbb6b737b84cbef0f5bfb7fe77'
     ),
 }
 DELEGATED_CALLERS = {
@@ -457,7 +460,10 @@ DELEGATED_CALLERS = {
     },
     "workspace_membership_repository.create_for_bootstrap": {
         "bootstrap_service.BootstrapService.create_owner"},
-    "enterprise_object_repository.get_by_id": {"enterprise_object_service._transition"},
+    "enterprise_object_repository.get_by_id": {
+        "enterprise_object_service._transition",
+        "enterprise_object_service.FreshBusinessRequest.claim",
+    },
     "enterprise_object_repository.list_by_workspace": set(),
     "audit_record_repository.list_by_workspace": set(),
     "event_repository.insert": {"event_service.EventService.record"},

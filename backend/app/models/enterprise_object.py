@@ -20,13 +20,14 @@ Two consequences shape this model, both from
   ORM relationship() to any of them.
 
 The field set is exactly WP13's, as amended by A-01 (`status` -> `phase`):
-id, workspace_id, type, phase, owner_id, timestamps. Nothing else.
+id, workspace_id, type, phase, owner_id and timestamps. A-20 adds six
+nullable fields for the existing business_request kind.
 """
 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, func
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -47,6 +48,22 @@ PHASE_SUPERSEDED = "superseded"
 ENTERPRISE_OBJECT_PHASES = (PHASE_ACTIVE, PHASE_ARCHIVED, PHASE_SUPERSEDED)
 
 
+REQUEST_CONTENT_CHECK = """
+(
+    request_problem_statement IS NULL
+    AND request_business_area IS NULL
+    AND request_urgency IS NULL
+    AND request_desired_outcome IS NULL
+    AND request_known_constraints IS NULL
+    AND request_approval_required IS NULL
+) OR (
+    type = 'business_request'
+    AND request_problem_statement IS NOT NULL
+    AND request_problem_statement ~ '[^[:space:]]'
+)
+"""
+
+
 class EnterpriseObject(Base):
     __tablename__ = "enterprise_objects"
 
@@ -59,6 +76,7 @@ class EnterpriseObject(Base):
             "phase IN ('active', 'archived', 'superseded')",
             name="phase_is_known",
         ),
+        CheckConstraint(REQUEST_CONTENT_CHECK, name="request_content_shape"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -137,6 +155,13 @@ class EnterpriseObject(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+    request_problem_statement: Mapped[str | None] = mapped_column(String(4096))
+    request_business_area: Mapped[str | None] = mapped_column(String(120))
+    request_urgency: Mapped[str | None] = mapped_column(String(32))
+    request_desired_outcome: Mapped[str | None] = mapped_column(String(512))
+    request_known_constraints: Mapped[str | None] = mapped_column(String(1024))
+    request_approval_required: Mapped[bool | None] = mapped_column(Boolean)
 
     def __repr__(self) -> str:
         return (

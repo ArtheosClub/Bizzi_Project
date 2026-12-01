@@ -20,7 +20,7 @@ def get_db_for_policy(policy: ExecutionPolicy) -> Generator[Session]:
     require_business_policy(policy)
     url = get_settings().database_url
     require_test_destination(url, policy)
-    engine = create_engine(url, pool_pre_ping=True)
+    engine = create_engine(url, pool_pre_ping=True, hide_parameters=True)
     require_engine(engine, policy)
     try:
         with Session(bind=engine, info={POLICY_KEY: policy}) as db:

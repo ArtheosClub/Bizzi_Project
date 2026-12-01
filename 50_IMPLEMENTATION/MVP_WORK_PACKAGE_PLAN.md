@@ -291,6 +291,7 @@ expected to fall on the same calendar date.
 | A-17 | WP15, WP23 | 2026-11-29 | **Approved by Owner, Р-22** | Within the A-14 synthetic intake, `TaskService.create` records exactly one `task.created` after the Task audit. [ADR-0021](../docs/adr/0021-bounded-synthetic-task-created-emission.md) records the placement and bounded P4-A17 decision. The existing endpoint transaction includes the Event and rolls back the entire intake if it fails. A-14 expiry and separate execution admissions remain in force. |
 | A-18 | WP19 | 2026-11-29 | **Approved by Owner, Р-31 / Р-32** | Option A adds two nullable UUID audit subject paths and the seven-path CHECK without admitting writers. P-A18 moves validation, Workspace rejection and atomic rollback evidence from Block 6 §7 step 2 to each kind’s first admitted writer amendment in step 3. WP19 stays 🟡. Record `BIZZI-OWNER-PACKET-P-R31-R32-2026-11-29`, receipt SHA-256 `23aeffe24cbfca74c8dfdfaed8ae07a8fb867412da2b39978e5077c90f6f0206`; A-18 rev2 SHA-256 `cff27be1a40afd567b80922c1d5b6af74520b3f7eacde0d767b4037368fcdb72`. |
 | A-19 | WP14 | 2026-12-01 | **Approved by Owner, Р-43** | Admit one internal human-performed AgentDefinition creation service under Q07 owner-only policy, reading the trusted request scope and auditing the same-transaction typed subject under P-A18. Creation starts in `active`. No endpoint, lifecycle changes, schema, config or Event. WP14 stays 🟡, existing dependency graph preserved. |
+| A-20 | WP13, WP15, WP23 | 2026-12-01 | **Approved by Owner, Р-47** | For the admitted synthetic intake, commit six bounded immutable request fields on the existing business_request EO and the Task’s R9 pointer to that exact fresh EO. Keep the endpoint-owned transaction, both audits, existing Task creation Event and task-id-only response. [ADR-0022](../docs/adr/0022-bounded-synthetic-wp23-content-and-r9.md) records P4-A20. |
 
 **A-01 rationale.** WP13's original criteria were written before D07
 (`D07_STATE_SEMANTICS.md`) was approved and closed on 2026-07-22. D07 §6
@@ -1126,6 +1127,14 @@ Approved Commit or PR: PR #59 (docs/wp18-a15-2026-11-28)
 
 The internal service may be imported and invoked only by its synthetic tests outside its own module. A product caller needs separate admission with the ADW-05 Block 3 §2 proof; WP24 cannot rely on product-created definitions through this scope. The only audit action is `agent_definition.created` under P-A18 1–6. This is an audit action only under ADR-0005; Block 5/A-15 supplies no AgentDefinition creation Event type or emission. No schema, R-15 or dependency changes. WP14 stays 🟡.
 
+
+### Amendment Approval Record (A-20)
+
+- Decision: Approved as written (class 2, Р-47); Project Owner, 2026-12-01. The bounded prospective disposition P4-A20 is published as [ADR-0022](../docs/adr/0022-bounded-synthetic-wp23-content-and-r9.md).
+- Approved A-20 rev2, SHA-256 `46ae46e9183993d468a6dbd93f1b670bc8dd0a40dcc5ee08a109beef0af75e61`; approved ADR-0022 rev2, SHA-256 `4a19735e21722fd86ed86aa87729960eaad4095c9188fe27febc64dc738d59e6`.
+- Owner record `BIZZI-OWNER-PACKET-Z-R47-R48-R49-2026-12-01`, receipt SHA-256 `5b835e0a5cb86cf7586b1b835c3e312cac81c8110c077143cfcc3e4fd220d771`. Q-191 RECORDING VERIFIED, SHA-256 `cfd31503a381284c08bd0adfe6e6bae564cd40075ad45b5fb8abbf48ca06274e`.
+- WP13 persists the approved request fields on creation with presence-only audit. WP15 commits the exact scoped R9 fact at Task creation for this caller. WP23 accepts the closed synthetic DTO after owner authorization and retains one transaction and its prior response. The two create primitives and source proof are confined to the admitted orchestrator. Schema revision `wp23_01` preserves prior rows, fixed R9 representation and existing domain schema outside the six columns and their guard.
+- Р-48 separately admits implementation and a draft PR after Q-191. Existing A-14 expiry and profile admission, Record L, merge and real/product-use gates remain in force. WP20 remains blocked under A-06. Gate D and OI-001 remain open.
 
 ## Gate D — First Vertical Slice
 

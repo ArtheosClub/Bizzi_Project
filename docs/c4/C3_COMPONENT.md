@@ -15,7 +15,7 @@ bytes; this component view grants no code/runtime/provider/CI/compose operations
 flowchart TB
     factory["app.main.create_application / default health-only"]
     health["app.api.health"]
-    router["app.api.business_request_intake / explicitly composed only"]
+    router["app.api.business_request_intake / owner check before bounded DTO"]
     identity["IdentityService / verified identity and ActorContext"]
     auth["authenticate / TokenVerifier boundary"]
     authorization["AuthorizationService / persisted owner facts"]
@@ -26,8 +26,8 @@ flowchart TB
     cli["app.cli.bootstrap_owner / test-invoked wrapper"]
     verifier["TokenVerifier / default reject; synthetic claims test double"]
     intake["BusinessRequestIntakeService.create"]
-    eo["EnterpriseObjectService / create, archive, unarchive"]
-    task["TaskService / create only"]
+    eo["EnterpriseObjectService / A-20 creation proof and A-12 lifecycle"]
+    task["TaskService / create; bounded A-20 R9"]
     er["enterprise_object_repository"]
     tr["task_repository / add only"]
     audit["AuditService / ordinary actor path"]
@@ -51,6 +51,7 @@ flowchart TB
     intake --> eo
     intake --> task
     eo --> er
+    task -->|claim fresh request proof| eo
     task --> tr
     eo --> audit
     task --> audit
@@ -71,9 +72,9 @@ flowchart TB
 | Component | Implemented surface | Boundary |
 |---|---|---|
 | User/Workspace/Membership | Models, scoped persistence, identity/bootstrap | Synthetic verifier only; no real signature/provider |
-| EnterpriseObject | create/archive/unarchive, scoped repository | A-12 historical; actor/policy integration separately recorded |
-| Task | create, repository add | No archive/unarchive/get/list/read endpoint; non-null source creation rejected |
-| Business request | EO+Task create, Task ID response | One endpoint transaction under ADR-0017; no persisted EO-Task link |
+| EnterpriseObject | create/archive/unarchive, scoped repository, A-20 request content | Content is immutable after creation. Audit records field presence. |
+| Task | create, repository add | A-20 links only the fresh intake source through its single-use proof. Other creates remain unlinked. |
+| Business request | Bounded content, EO+Task create with exact R9, Task ID response | One endpoint transaction under ADR-0017 and P4-A20. |
 | Audit | ActorContext ordinary record and separate bootstrap record set | Bootstrap actions rejected by ordinary path; caller transaction |
 | AgentDefinition | Existing schema foundation | No new runtime/configuration authority |
 | RuntimeEvent | Not emitted by this bounded slice | Retained obligations and explicit hard-expiry deferrals |
@@ -91,6 +92,8 @@ bootstrap only; no ordinary-audit spoofing and no retrospective authority.
 
 The import checker permits business_request_intake_service to call both bounded
 services and permits each protected repository only from its own service.
+TaskService uses the A-20 request proof to verify the exact source through the
+EO service; it has no direct EO repository access.
 Computed reflection/arbitrary Session/raw SQL remain outside static coverage.
 ExecutionPolicy guards named paths, actual bind/role/libpq; profile is not an
 authority/provenance/non-authority label. Migration preflight is guarded too.

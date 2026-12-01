@@ -15,7 +15,7 @@ from app.core.preproduction_guard import LOCAL_TEST_POLICY, POLICY_KEY
 from app.models.enterprise_object import EnterpriseObject
 from app.repositories import enterprise_object_repository as repository
 from app.services.audit_service import AuditService
-from app.services.enterprise_object_service import EnterpriseObjectService
+from app.services.enterprise_object_service import EnterpriseObjectService, FreshBusinessRequest
 
 APP = Path(__file__).resolve().parents[1] / "app"
 MODULES = (
@@ -27,8 +27,13 @@ MODULES = (
 def test_exact_service_operations_and_mutation_return_types():
     assert {
         name for name, _ in inspect.getmembers(EnterpriseObjectService, inspect.isfunction)
-    } == {"create", "archive", "unarchive"}
+    } == {"create", "create_for_intake", "archive", "unarchive"}
     assert get_type_hints(EnterpriseObjectService.create)["return"] is uuid.UUID
+    create_for_intake = EnterpriseObjectService.create_for_intake
+    assert get_type_hints(create_for_intake)["return"] is FreshBusinessRequest
+    assert set(inspect.signature(create_for_intake).parameters) == {
+        "session", "actor_context", "content"
+    }
     for operation in (
         EnterpriseObjectService.archive,
         EnterpriseObjectService.unarchive,
@@ -82,7 +87,7 @@ def test_service_module_has_no_public_free_operations():
         and not node.name.startswith("_")
     } == set()
     assert {node.name for node in tree.body if isinstance(node, ast.ClassDef)} == {
-        "EnterpriseObjectService"
+        "EnterpriseObjectService", "FreshBusinessRequest"
     }
 
 
