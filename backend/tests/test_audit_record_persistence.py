@@ -58,6 +58,7 @@ from app.models import (
 )
 from app.repositories import audit_record_repository
 from app.services.audit_actions import (
+    AGENT_DEFINITION_CREATED,
     ALLOWED_ACTIONS_BY_SUBJECT_TYPE,
     ENTERPRISE_OBJECT_CREATED,
     ENTERPRISE_OBJECT_UPDATED,
@@ -1033,25 +1034,29 @@ def test_a18_rejects_multiple_subject_paths(session, workspace, first, second):
         session.flush()
 
 
-@pytest.mark.parametrize("kind", [AgentDefinition, RuntimeSession])
-def test_a18_service_still_refuses_new_subject_types(session, kind):
-    assert set(SUBJECT_COLUMNS) == set(ALLOWED_ACTIONS_BY_SUBJECT_TYPE) == {EnterpriseObject, Task}
+def test_runtime_session_still_not_admitted_to_ordinary_audit(session):
+    assert set(SUBJECT_COLUMNS) == set(ALLOWED_ACTIONS_BY_SUBJECT_TYPE) == {
+        EnterpriseObject, Task, AgentDefinition,
+    }
+    assert ALLOWED_ACTIONS_BY_SUBJECT_TYPE[AgentDefinition] == {AGENT_DEFINITION_CREATED}
     with pytest.raises(TypeError, match="unsupported audit subject kind"):
         AuditService.record(
-            session, subject=kind(), action=TASK_CREATED, content={"id": [None, "x"]}
+            session, subject=RuntimeSession(), action=TASK_CREATED, content={"id": [None, "x"]}
         )
     assert not session.new
 
 
-def test_a18_subject_columns_have_no_application_consumers():
+def test_a18_subject_columns_only_have_a19_authorized_application_consumers():
     app = BACKEND / "app"
     model = app / "models/audit_record.py"
     assert all(name in model.read_text() for name in NEW_SUBJECT_COLUMNS)
-    consumers = []
-    for path in app.rglob("*.py"):
-        if path == model:
-            continue
-        contents = path.read_text()
-        if any(name in contents for name in NEW_SUBJECT_COLUMNS):
-            consumers.append(path)
-    assert not consumers
+    for name in NEW_SUBJECT_COLUMNS:
+        consumers = {
+            path.relative_to(app).as_posix()
+            for path in app.rglob("*.py")
+            if path != model and name in path.read_text()
+        }
+        expected = (
+            {"services/audit_service.py"} if name == "subject_agent_definition_id" else set()
+        )
+        assert consumers == expected

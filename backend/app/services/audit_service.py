@@ -1,7 +1,7 @@
 """AuditService -- the WP19 / A-11 write-time validation contract, and the
 single production consumer of `audit_record_repository`.
 
-The five `subject_*` columns on `audit_records` carry no foreign key.
+The typed `subject_*` columns on `audit_records` carry no foreign key.
 Accepted Q2-RI admits that only where durable correctness, validation and
 historical subject resolvability are established through another
 explicit, recorded mechanism. This module implements the validating part
@@ -27,11 +27,11 @@ The contract, as A-11 approved it:
 - The already-validated record is handed to `audit_record_repository`,
   which performs no validation of its own.
 
-Bounded to A-11's initial callable slice: `EnterpriseObject` and `Task`,
-the two kinds WP13 and WP15 need. The other three accepted D1 subject
-kinds (`Workspace`, `User`, `WorkspaceMembership`) remain
-schema-supported -- all five `subject_*` columns exist on the table --
-but are deliberately absent from ordinary `SUBJECT_COLUMNS` below. Record 4b
+The ordinary callable surface covers A-11's `EnterpriseObject` and
+`Task` kinds and A-19's creation-only `AgentDefinition` kind. A-18 also
+provides a `RuntimeSession` column, which remains closed to these calls.
+`Workspace`, `User` and `WorkspaceMembership` are absent from ordinary
+`SUBJECT_COLUMNS`. Record 4b
 authorizes only their dedicated bootstrap batch operation, whose new Workspace
 provides the common audit scope and whose User reference identifies the
 requesting Owner. It does not broaden ordinary `record()` subject kinds. `User` in
@@ -117,6 +117,7 @@ from app.core.actor_context import ActorContext
 from app.core.authorization import AuthorizationService
 from app.core.preproduction_guard import require_session
 from app.db.base import Base
+from app.models.agent_definition import AgentDefinition
 from app.models.audit_record import AuditRecord
 from app.models.enterprise_object import EnterpriseObject
 from app.models.task import Task
@@ -133,8 +134,7 @@ from app.services.audit_actions import (
 )
 
 #: Which `subject_*` column carries each authorized subject kind's
-#: canonical identity. Bounded to A-11's initial callable slice -- see the
-#: module docstring for why the other three D1 kinds are absent. Its key
+#: canonical identity. The callable kinds are restricted by A-11 and A-19. Its key
 #: set must equal `ALLOWED_ACTIONS_BY_SUBJECT_TYPE`'s, so a kind cannot
 #: become storable without also being admissible, or admissible without
 #: being storable; `tests/test_audit_service.py` asserts that equality.
@@ -142,6 +142,7 @@ SUBJECT_COLUMNS: Final[Mapping[type, str]] = MappingProxyType(
     {
         EnterpriseObject: "subject_enterprise_object_id",
         Task: "subject_task_id",
+        AgentDefinition: "subject_agent_definition_id",
     }
 )
 
@@ -235,8 +236,7 @@ class AuditService:
         column = SUBJECT_COLUMNS.get(subject_type)
         if column is None:
             raise TypeError(
-                f"unsupported audit subject kind: {subject_type.__name__}; "
-                "A-11's callable slice covers EnterpriseObject and Task only"
+                f"unsupported audit subject kind: {subject_type.__name__}"
             )
 
         # 2. Action admissible for that exact type. `isinstance` guards the
@@ -314,6 +314,23 @@ class AuditService:
         if actor_context is None:
             raise ValueError("ordinary audit requires actor attribution")
         validate_actor(session, actor_context, workspace_id)
+
+        if isinstance(subject, AgentDefinition):
+            # A-19 requires the exact persisted identity and trusted Workspace.
+            # An ORM instance can stay marked persistent after its row is gone.
+            if expected_workspace_id is None or state.identity != (subject_id,):
+                raise ValueError(
+                    "AgentDefinition audit requires a persisted identity and Workspace"
+                )
+            with session.no_autoflush:
+                persisted_id = session.scalar(
+                    select(AgentDefinition.id).where(
+                        AgentDefinition.id == subject_id,
+                        AgentDefinition.workspace_id == expected_workspace_id,
+                    )
+                )
+            if persisted_id is None:
+                raise ValueError("AgentDefinition audit subject is missing from its Workspace")
 
         # 11. Exactly the mapped subject column is populated.
         record = AuditRecord(
