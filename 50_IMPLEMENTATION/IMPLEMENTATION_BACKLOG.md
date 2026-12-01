@@ -40,6 +40,8 @@ item), 🟢 Unblocked.
 
 ## WP13 — EnterpriseObject Model 🟢
 
+A-20 (Р-47, [ADR-0022](../docs/adr/0022-bounded-synthetic-wp23-content-and-r9.md)) adds six typed request fields on the existing business_request row for the approved WP23 synthetic create only. The values survive archive/unarchive. Legacy and other creations retain NULLs. The EO creation audit records presence only.
+
 - **Goal**: canonical object model — ID, type, `phase`, owner, timestamps.
   *(Amendment A-01, `MVP_WORK_PACKAGE_PLAN.md` § Gate C — Amendments;
   approved 2026-08-03 by Project Owner, PR #13. Original wording: "ID,
@@ -265,6 +267,8 @@ dependencies. Owner record `BIZZI-OWNER-PACKET-X-R43-R44-2026-12-01`; adopted A-
 `127e0a0fe5a57422e31d27cf30f714353e162087926e0d20325b05e8659d1915`; receipt SHA-256 `26519f99f5f845f75ddd98d5e3ac9da823356c0eb3ca33846e9241a5cabfd324`.
 
 ## WP15 — Task Model and Lifecycle 🟢
+
+A-20 (Р-47, [ADR-0022](../docs/adr/0022-bounded-synthetic-wp23-content-and-r9.md)) admits exact R9 creation by TaskService to the fresh, verified WP23 business_request in the same transaction. The canonical relationship and the existing nullable FK are unchanged. Other creates remain unlinked.
 
 ### A-17 — bounded synthetic Task creation event
 
@@ -891,6 +895,8 @@ ADW-05 Stage 1 decides the session lifecycle (`running` → `concluded`; disposi
 - **Owner**: Engineering.
 
 ## WP23 — Business Request Intake API 🟢
+
+A-20 (Р-47, [ADR-0022](../docs/adr/0022-bounded-synthetic-wp23-content-and-r9.md)) admits bounded synthetic request content after owner authorization and persists it with exact R9, both audits, and the existing Task Event in the endpoint transaction. The response is still the Task ID alone. Real data, new callers and product exposure require separate authority.
 
 Under A-17 / P4-A17 ([ADR-0021](../docs/adr/0021-bounded-synthetic-task-created-emission.md)), the endpoint-owned synthetic transaction also contains the required `task.created` Event. Event refusal or failure rolls back the entire transaction. Transaction lifecycle, response, rejection precedence, and expiry remain as defined by the admitted synthetic contract.
 

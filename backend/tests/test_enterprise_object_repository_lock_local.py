@@ -267,7 +267,7 @@ def engine():
             "bizzi_test", "bizzi"
         )
         revisions = connection.execute(text("SELECT version_num FROM alembic_version"))
-        assert revisions.scalars().all() == ["wp19_02"]
+        assert revisions.scalars().all() == ["wp23_01"]
         from app.models import AgentDefinition, Event, Task, WorkspaceMembership
 
         for model in (User, Workspace, EnterpriseObject, WorkspaceMembership,

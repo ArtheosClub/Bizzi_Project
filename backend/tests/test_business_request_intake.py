@@ -1,4 +1,4 @@
-"""Stage 4 default-deny and required empty-object DTO, no database calls."""
+"""A-20 strict DTO and authorization-before-streaming tests."""
 
 from contextlib import nullcontext
 from unittest.mock import Mock
@@ -6,7 +6,6 @@ from unittest.mock import Mock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
 from sqlalchemy import create_engine
 
 from app.api.business_request_intake import router
@@ -39,11 +38,55 @@ def test_default_verifier_rejects_before_body_and_database(body, header):
     db.scalar.assert_not_called()
 
 
-@pytest.mark.parametrize("body", ['{"type":"other"}', "[]", "null", '"text"', "{"])
-def test_input_requires_empty_object(body):
-    with pytest.raises(ValidationError):
-        BusinessRequestInput.model_validate_json(body)
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"{}", b"[]", b"null", b'"text"', b"{",
+        b'{"problem_statement":true}',
+        b'{"problem_statement":"  "}',
+        b'{"problem_statement":"a","problem_statement":"b"}',
+        b'{"problem_statement":"a","approval_required":null}',
+        b'{"problem_statement":"a","approval_required":0}',
+        b'{"problem_statement":"a","business_area":" "}',
+        b'{"problem_statement":"a","urgency":"\\u0000"}',
+        b'{"problem_statement":"\\ud800"}',
+        b'{"problem_statement":"\xff"}',
+        b'{"problem_statement":"a","type":"other"}',
+    ],
+)
+def test_invalid_input(body):
+    with pytest.raises(ValueError):
+        BusinessRequestInput.from_body(body)
 
 
-def test_empty_input_is_valid():
-    assert BusinessRequestInput.model_validate_json("{}").model_dump() == {}
+@pytest.mark.parametrize(
+    "name,bound",
+    [
+        ("problem_statement", 4096), ("business_area", 120), ("urgency", 32),
+        ("desired_outcome", 512), ("known_constraints", 1024),
+    ],
+)
+def test_character_bounds_are_not_byte_bounds(name, bound):
+    import json
+
+    value = "🟠" * bound
+    payload = {"problem_statement": "Synthetic", name: value}
+
+    def encode():
+        return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+    assert getattr(BusinessRequestInput.from_body(encode()), name) == value
+    payload[name] += "🟠"
+    with pytest.raises(ValueError):
+        BusinessRequestInput.from_body(encode())
+
+
+def test_omission_false_and_whitespace_are_preserved():
+    absent = BusinessRequestInput.from_body(b'{"problem_statement":" Synthetic "}')
+    supplied = BusinessRequestInput.from_body(
+        b'{"problem_statement":" Synthetic ","approval_required":false}'
+    )
+    assert absent.model_dump(exclude_unset=True) == {"problem_statement": " Synthetic "}
+    assert supplied.model_dump(exclude_unset=True) == {
+        "problem_statement": " Synthetic ", "approval_required": False
+    }

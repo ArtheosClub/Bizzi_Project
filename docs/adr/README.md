@@ -64,3 +64,4 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0019](0019-main-push-ci-reinstatement.md) | Event-discriminated PR and main-push synthetic CI | Accepted — PR-head clause superseded by ADR-0020 |
 | [0020](0020-same-repository-wp-pr-ci-admission.md) | Admit same-repository WP pull requests to synthetic CI | Accepted |
 | [0021](0021-bounded-synthetic-task-created-emission.md) | Place `task.created` emission in TaskService for bounded synthetic intake (P4-A17) | Accepted |
+| [0022](0022-bounded-synthetic-wp23-content-and-r9.md) | Store durable request content and the exact R9 link in the bounded synthetic WP23 intake (P4-A20) | Accepted |

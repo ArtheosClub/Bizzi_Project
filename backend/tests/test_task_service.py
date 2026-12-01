@@ -11,6 +11,7 @@ import pytest
 
 from app.repositories import task_repository as repository
 from app.services.audit_service import AuditService
+from app.services.enterprise_object_service import FreshBusinessRequest
 from app.services.task_service import TaskService
 
 APP = Path(__file__).resolve().parents[1] / "app"
@@ -62,7 +63,13 @@ def test_non_null_source_rejected_before_any_write(monkeypatch):
 
 
 def test_exact_create_add_surface():
-    assert {name for name, _ in inspect.getmembers(TaskService, inspect.isfunction)} == {"create"}
+    assert {name for name, _ in inspect.getmembers(TaskService, inspect.isfunction)} == {
+        "create", "create_for_intake"
+    }
+    assert set(inspect.signature(TaskService.create_for_intake).parameters) == {
+        "session", "actor_context", "source"
+    }
+    assert get_type_hints(TaskService.create_for_intake)["source"] is FreshBusinessRequest
     assert get_type_hints(TaskService.create)["return"] is uuid.UUID
     assert get_type_hints(repository.add)["return"] is type(None)
     assert list(inspect.signature(repository.add).parameters) == ["session", "obj"]

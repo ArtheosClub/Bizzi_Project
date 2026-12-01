@@ -15,6 +15,7 @@ APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
     "app.services.agent_definition_service": {"app.services.agent_definition_service"},
     "app.repositories.agent_definition_repository": {"app.services.agent_definition_service"},
+    "app.services.business_request_intake_service": {"app.api.business_request_intake"},
     "app.services.task_service": {
         "app.services.task_service",
         "app.services.business_request_intake_service",
@@ -22,6 +23,7 @@ MATRIX = {
     "app.services.enterprise_object_service": {
         "app.services.enterprise_object_service",
         "app.services.business_request_intake_service",
+        "app.services.task_service",
     },
     "app.services.event_service": {
         "app.services.event_service",
@@ -240,8 +242,8 @@ def test_intake_has_only_create_calls_and_no_transaction_or_orm_mutation():
         and call.func.value.id in {"TaskService", "EnterpriseObjectService"}
     ]
     assert sorted(primitive_calls) == [
-        ("EnterpriseObjectService", "create"),
-        ("TaskService", "create"),
+        ("EnterpriseObjectService", "create_for_intake"),
+        ("TaskService", "create_for_intake"),
     ]
     assert not any(
         isinstance(node, ast.Assign) and any(isinstance(t, ast.Attribute) for t in node.targets)
@@ -249,7 +251,9 @@ def test_intake_has_only_create_calls_and_no_transaction_or_orm_mutation():
     )
     # Router imports neither primitive nor protected repository.
     router_source = (APP / "api/business_request_intake.py").read_text()
-    assert not targets(router_source, "app.api.business_request_intake")
+    assert targets(router_source, "app.api.business_request_intake") == {
+        "app.services.business_request_intake_service"
+    }
 
 
 def test_intake_matrix_does_not_admit_direct_repositories():
@@ -277,3 +281,28 @@ def test_public_actor_helper_and_no_private_imports():
             and any(alias.name == "_validate_actor" for alias in node.names)
             for node in ast.walk(tree)
         )
+
+
+def test_a20_guards_link_creation_and_proof_construction():
+    sites = {"create_for_intake": [], "FreshBusinessRequest": [], "claim": []}
+    imported = []
+    for path in sorted(APP.rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                if node.func.id == "FreshBusinessRequest":
+                    sites[node.func.id].append(path.relative_to(APP).as_posix())
+            if isinstance(node, ast.Attribute) and node.attr in {"create_for_intake", "claim"}:
+                sites[node.attr].append(path.relative_to(APP).as_posix())
+            if (
+                isinstance(node, ast.ImportFrom)
+                and node.module == "app.services.enterprise_object_service"
+                and path.name == "task_service.py"
+            ):
+                imported.extend((alias.name, alias.asname) for alias in node.names)
+    assert sites == {
+        "create_for_intake": ["services/business_request_intake_service.py"] * 2,
+        "FreshBusinessRequest": ["services/enterprise_object_service.py"],
+        "claim": ["services/task_service.py"],
+    }
+    assert imported == [("FreshBusinessRequest", None)]

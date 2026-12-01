@@ -7,7 +7,7 @@ D07 deferrals expire before the first real user or authoritative use.
 Create verifies persisted actor/membership/Workspace facts and carries trusted
 ActorContext to AuditService. Caller owns the transaction and must roll back on
 mutation/audit failure; no expected-version, idempotency or full history claim.
-No source reference creation: D09 R9 needs a separately decided owner authority.
+A-20 admits R9 creation only for the fresh source in the bounded WP23 intake.
 
 Amendment 4 removes excluded archive/unarchive and repository read/list APIs.
 No API or production exposure is introduced; A-13 remains unapproved.
@@ -22,6 +22,7 @@ from app.models.task import PHASE_ACTIVE, Task
 from app.repositories import task_repository
 from app.services.audit_actions import TASK_CREATED
 from app.services.audit_service import AuditService, validate_actor
+from app.services.enterprise_object_service import FreshBusinessRequest
 from app.services.event_service import EventService
 
 
@@ -40,24 +41,47 @@ class TaskService:
         if source_object_id is not None:
             raise ValueError("source_object_id creation requires separately approved R9 authority")
         validate_actor(session, actor_context, workspace_id)
-        obj = Task(workspace_id=workspace_id, phase=PHASE_ACTIVE, source_object_id=None)
-        task_repository.add(session, obj)
-        AuditService.record(
-            session,
-            subject=obj,
-            action=TASK_CREATED,
-            content={
-                "workspace_id": [None, str(obj.workspace_id)],
-                "phase": [None, obj.phase],
-            },
-            expected_workspace_id=workspace_id,
-            actor_context=actor_context,
-        )
-        EventService.record(
-            session,
-            event_type="task.created",
-            subject=obj,
-            task=obj,
-            workspace_id=workspace_id,
-        )
-        return obj.id
+        return _create(session, workspace_id, actor_context, None)
+
+    @staticmethod
+    def create_for_intake(
+        session: Session, *, actor_context: ActorContext, source: FreshBusinessRequest
+    ) -> uuid.UUID:
+        workspace_id = actor_context.workspace_id
+        validate_actor(session, actor_context, workspace_id)
+        if type(source) is not FreshBusinessRequest:
+            raise ValueError("Intake creation proof is required")
+        source_id = source.claim(session, actor_context)
+        return _create(session, workspace_id, actor_context, source_id)
+
+
+def _create(
+    session: Session,
+    workspace_id: uuid.UUID,
+    actor_context: ActorContext | None,
+    source_id: uuid.UUID | None,
+) -> uuid.UUID:
+    obj = Task(workspace_id=workspace_id, phase=PHASE_ACTIVE, source_object_id=source_id)
+    task_repository.add(session, obj)
+    changes: dict[str, list[str | None]] = {
+        "workspace_id": [None, str(obj.workspace_id)],
+        "phase": [None, obj.phase],
+    }
+    if obj.source_object_id is not None:
+        changes["source_object_id"] = [None, str(obj.source_object_id)]
+    AuditService.record(
+        session,
+        subject=obj,
+        action=TASK_CREATED,
+        content=changes,
+        expected_workspace_id=workspace_id,
+        actor_context=actor_context,
+    )
+    EventService.record(
+        session,
+        event_type="task.created",
+        subject=obj,
+        task=obj,
+        workspace_id=workspace_id,
+    )
+    return obj.id

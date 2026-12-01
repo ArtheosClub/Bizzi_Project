@@ -35,8 +35,8 @@ def test_enterprise_object_is_registered_on_base_metadata() -> None:
     assert "enterprise_objects" in Base.metadata.tables
 
 
-def test_enterprise_object_has_exactly_the_wp13_columns() -> None:
-    """WP13 as amended by A-01: id, workspace_id, type, phase, owner, timestamps.
+def test_enterprise_object_has_exactly_the_wp13_and_a20_columns() -> None:
+    """A-01 base identity, lifecycle and ownership, plus the six A-20 fields.
 
     Asserting the exact set rather than mere presence is what catches scope
     creep — a `name`, a `description`, or a relationship column added without
@@ -50,6 +50,12 @@ def test_enterprise_object_has_exactly_the_wp13_columns() -> None:
         "owner_id",
         "created_at",
         "updated_at",
+        "request_problem_statement",
+        "request_business_area",
+        "request_urgency",
+        "request_desired_outcome",
+        "request_known_constraints",
+        "request_approval_required",
     }
 
 
@@ -112,14 +118,11 @@ def test_phase_permits_exactly_three_values() -> None:
 
 def test_phase_has_a_check_constraint_naming_those_values() -> None:
     """ADR-0009 §6: a CHECK, not a Postgres ENUM — because CHECK is reversible."""
-    checks = [
-        c
-        for c in EnterpriseObject.__table__.constraints
-        if isinstance(c, CheckConstraint)
-    ]
-    assert len(checks) == 1
-
-    condition = str(checks[0].sqltext)
+    constraint = next(
+        c for c in EnterpriseObject.__table__.constraints
+        if isinstance(c, CheckConstraint) and c.name == "ck_enterprise_objects_phase_is_known"
+    )
+    condition = str(constraint.sqltext)
     for phase in ENTERPRISE_OBJECT_PHASES:
         assert f"'{phase}'" in condition
     assert "'draft'" not in condition
@@ -142,21 +145,17 @@ def test_phase_defaults_to_active() -> None:
 
 
 def test_type_is_not_constrained_to_an_enumerated_set() -> None:
-    """Architecture Review question 2, asserted as a guard.
-
-    No approved source enumerates Enterprise Object's specializations, so
-    constraining `type` here would invent domain concepts inside a frozen
-    domain model (DECISION_0003 §7). The single CHECK on the table is
-    `phase`'s; a second one appearing on `type` means someone enumerated
-    them.
-    """
-    checks = [
-        c
+    """A-20 gates non-empty content by kind and leaves other kinds available."""
+    checks = {
+        c.name: str(c.sqltext)
         for c in EnterpriseObject.__table__.constraints
         if isinstance(c, CheckConstraint)
-    ]
-    assert len(checks) == 1
-    assert "type" not in str(checks[0].sqltext)
+    }
+    assert "type" not in checks["ck_enterprise_objects_phase_is_known"]
+    shape = checks["ck_enterprise_objects_request_content_shape"]
+    all_null, populated = shape.split(") OR (")
+    assert "type" not in all_null
+    assert "type = 'business_request'" in populated
 
 
 def test_workspace_id_is_required_indexed_and_a_real_foreign_key() -> None:
@@ -209,8 +208,10 @@ def test_constraints_use_the_naming_convention() -> None:
 
     assert table.primary_key.name == "pk_enterprise_objects"
 
-    checks = [c for c in table.constraints if isinstance(c, CheckConstraint)]
-    assert checks[0].name == "ck_enterprise_objects_phase_is_known"
+    checks = {c.name for c in table.constraints if isinstance(c, CheckConstraint)}
+    assert checks == {
+        "ck_enterprise_objects_phase_is_known", "ck_enterprise_objects_request_content_shape"
+    }
 
     foreign_keys = list(table.columns["workspace_id"].foreign_keys)
     assert (

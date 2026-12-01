@@ -20,8 +20,8 @@ from urllib.request import Request, urlopen
 REPOSITORY = "ArtheosClub/Bizzi_Project"
 TABLES = ("users", "workspaces", "workspace_memberships", "agent_definitions",
           "enterprise_objects", "tasks", "audit_records", "events", "runtime_sessions")
-MIGRATION_REVISION = "wp19_02"
-SCHEMA_SHA256 = "7a474880a6eb9059cc9a21f5de6d058de46090278fe05d26892bd126040cc32b"
+MIGRATION_REVISION = "wp23_01"
+SCHEMA_SHA256 = "7ec596e7633f3ee68230ed988ccbdc78420e4cd76ffdd0514da6cda6a9de8e06"
 EXPECTED_SCHEMA = {'columns': [['agent_definitions', 'id', 'uuid'],
              ['agent_definitions', 'workspace_id', 'uuid'],
              ['agent_definitions', 'phase', 'character varying'],
@@ -50,6 +50,12 @@ EXPECTED_SCHEMA = {'columns': [['agent_definitions', 'id', 'uuid'],
              ['enterprise_objects', 'owner_id', 'uuid'],
              ['enterprise_objects', 'created_at', 'timestamp with time zone'],
              ['enterprise_objects', 'updated_at', 'timestamp with time zone'],
+             ['enterprise_objects', 'request_problem_statement', 'character varying'],
+             ['enterprise_objects', 'request_business_area', 'character varying'],
+             ['enterprise_objects', 'request_urgency', 'character varying'],
+             ['enterprise_objects', 'request_desired_outcome', 'character varying'],
+             ['enterprise_objects', 'request_known_constraints', 'character varying'],
+             ['enterprise_objects', 'request_approval_required', 'boolean'],
              ['events', 'id', 'uuid'],
              ['events', 'sequence', 'bigint'],
              ['events', 'workspace_id', 'uuid'],

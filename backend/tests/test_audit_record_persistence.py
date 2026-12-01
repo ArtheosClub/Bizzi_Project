@@ -905,6 +905,18 @@ def actor_context(session, workspace, user):
     return ActorContext(user.id, workspace.id, membership.id, "synthetic-audit-test")
 
 
+def _before_a18_downgrade(connection) -> None:
+    script = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini")))
+    revision = script.get_revision("wp23_01")
+    assert revision is not None
+    step = MigrationStep.downgrade_from_script(script.revision_map, revision)
+    context = MigrationContext.configure(connection, opts={"fn": lambda heads, ctx: [step]})
+    assert context.get_current_heads() == ("wp23_01",)
+    with Operations.context(context):
+        context.run_migrations()
+    assert context.get_current_heads() == ("wp19_02",)
+
+
 def _a18_migrate(connection, *, upgrade: bool) -> None:
     """Run the real revision and version bookkeeping inside the test transaction."""
     script = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini")))
@@ -945,6 +957,7 @@ def test_a18_upgrade_preserves_all_five_prior_subject_paths(
     session.add(membership)
     session.flush()
     connection = session.connection()
+    _before_a18_downgrade(connection)
     _a18_migrate(connection, upgrade=False)
     prior_schema = _a18_schema(connection)
     table = Table("audit_records", MetaData(), autoload_with=connection)
@@ -975,6 +988,7 @@ def test_a18_upgrade_preserves_all_five_prior_subject_paths(
 
 def test_a18_empty_downgrade_and_reupgrade_restore_schema(session):
     connection = session.connection()
+    _before_a18_downgrade(connection)
     assert _a18_rows(connection) == []
     before = _a18_schema(connection)
     _a18_migrate(connection, upgrade=False)
@@ -1009,6 +1023,7 @@ def test_a18_each_new_path_is_accepted_and_refuses_downgrade(
     session.add(row)
     session.flush()
     connection = session.connection()
+    _before_a18_downgrade(connection)
     snapshot = _a18_rows(connection)
     assert len(snapshot) == 1
     assert snapshot[0][path] == subject.id
