@@ -906,6 +906,9 @@ def actor_context(session, workspace, user):
 
 
 def _before_a18_downgrade(connection) -> None:
+    from tests.slice1_migration import migrate_slice1
+
+    migrate_slice1(connection)
     script = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini")))
     revision = script.get_revision("wp23_01")
     assert revision is not None
@@ -1049,12 +1052,16 @@ def test_a18_rejects_multiple_subject_paths(session, workspace, first, second):
         session.flush()
 
 
-def test_runtime_session_still_not_admitted_to_ordinary_audit(session):
+def test_runtime_start_uses_only_the_approved_audit_actions(session):
+    from app.models import ContextPackage
+    from app.services.audit_actions import CONTEXT_PACKAGE_CREATED, RUNTIME_SESSION_STARTED
     assert set(SUBJECT_COLUMNS) == set(ALLOWED_ACTIONS_BY_SUBJECT_TYPE) == {
-        EnterpriseObject, Task, AgentDefinition,
+        EnterpriseObject, Task, AgentDefinition, ContextPackage, RuntimeSession,
     }
     assert ALLOWED_ACTIONS_BY_SUBJECT_TYPE[AgentDefinition] == {AGENT_DEFINITION_CREATED}
-    with pytest.raises(TypeError, match="unsupported audit subject kind"):
+    assert ALLOWED_ACTIONS_BY_SUBJECT_TYPE[ContextPackage] == {CONTEXT_PACKAGE_CREATED}
+    assert ALLOWED_ACTIONS_BY_SUBJECT_TYPE[RuntimeSession] == {RUNTIME_SESSION_STARTED}
+    with pytest.raises(ValueError):
         AuditService.record(
             session, subject=RuntimeSession(), action=TASK_CREATED, content={"id": [None, "x"]}
         )
@@ -1071,7 +1078,5 @@ def test_a18_subject_columns_only_have_a19_authorized_application_consumers():
             for path in app.rglob("*.py")
             if path != model and name in path.read_text()
         }
-        expected = (
-            {"services/audit_service.py"} if name == "subject_agent_definition_id" else set()
-        )
+        expected = {"services/audit_service.py"}
         assert consumers == expected

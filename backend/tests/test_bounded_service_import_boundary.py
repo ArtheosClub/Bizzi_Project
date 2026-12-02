@@ -14,7 +14,21 @@ import pytest
 APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
     "app.services.agent_definition_service": {"app.services.agent_definition_service"},
-    "app.repositories.agent_definition_repository": {"app.services.agent_definition_service"},
+    "app.repositories.agent_definition_repository": {
+        "app.services.agent_definition_service",
+        "app.services.runtime_start_service",
+    },
+    "app.services.runtime_start_service": set(),
+    "app.repositories.runtime_start_repository": {"app.services.runtime_start_service"},
+    "app.repositories.context_package_repository": {"app.services.context_package_service"},
+    "app.repositories.synthetic_resolution_repository": {"app.services.runtime_start_service"},
+    "app.repositories.context_source_repository": {"app.services.context_source_reader"},
+    "app.services.context_package_service": {"app.services.runtime_start_service"},
+    "app.services.context_source_reader": {
+        "app.services.context_package_service",
+        "app.services.context_assembly",
+        "app.services.runtime_start_service",
+    },
     "app.services.business_request_intake_service": {"app.api.business_request_intake"},
     "app.services.task_service": {
         "app.services.task_service",

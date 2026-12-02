@@ -31,6 +31,7 @@ SUBJECT_COLUMNS = (
     "subject_task_id",
     "subject_agent_definition_id",
     "subject_runtime_session_id",
+    "subject_context_package_id",
 )
 
 
@@ -50,7 +51,7 @@ def test_table_name_is_audit_records() -> None:
     assert AuditRecord.__tablename__ == "audit_records"
 
 
-def test_audit_record_has_exactly_the_a11_and_a18_columns() -> None:
+def test_audit_record_has_exactly_the_approved_columns() -> None:
     """The bounded implementation schema derived from A-11, A-18 and the
     existing model conventions -- A-11's Deliverables name the content
     the record must carry, not every column (e.g. `id`, `created_at`
