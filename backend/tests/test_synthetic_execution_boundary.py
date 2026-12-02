@@ -390,7 +390,7 @@ CORPUS_SHA256 = {
         'a7f4ce28f14a68fbd25223aa964da9c5c36d7baeb669ec01caa424f6598c7dbd'
     ),
     'backend/app/repositories/agent_definition_repository.py': (
-        'ef5c138a38a051c76020e88850270a85b99bdefea722e6290269d31b50cc99d3'
+        '02b510c8e229a3faed2ef0b5fbab139f4457d9f0da7577bf63b9ecb068aac672'
     ),
     'backend/app/repositories/audit_record_repository.py': (
         '1bedd743606efca51dafdec797af9dc338de00f18fa3df0d6af255b59396b00e'
@@ -411,19 +411,19 @@ CORPUS_SHA256 = {
         'c2e24c69c136abbecaa319c82e6aeb61c973bc2389f0352099908465241ec2da'
     ),
     'backend/app/repositories/workspace_repository.py': (
-        '12836c803bca4942ba2644d3519c2f9f4981dee1a45ffc5b998bdad39ffc8678'
+        '2b8c276b3b03b55b24385b61fd1fb86e1d603d5ba021abbccf63ca39981ab156'
     ),
     'backend/app/services/__init__.py': (
         'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
     ),
     'backend/app/services/agent_definition_service.py': (
-        '4c653161ac6d33154e9f2fd684139b61423a9f97c2ea4cdb35d64ef0661e0a61'
+        '9a41afdce7619116391450c070f9f552a2ff08d2990674af8cdff1121f324554'
     ),
     'backend/app/services/audit_actions.py': (
-        '5b05f8a4e3b2c3ce3b0e1b8ac21fb587fea5f81af8b9d091b17b4247ecc6bb68'
+        '4cfcf4591dcb6d4a27c4d3fedcb53b3484878df51d67902bd1f654397eb40f80'
     ),
     'backend/app/services/audit_service.py': (
-        '17fc59ecdc7b2baf0a7e75b03c45d93c9c02fbf2652cda5887c59985f4bbf905'
+        '366510ba3bcb9e47e40a686e6a181d76644b94a85b36dcb4788f64363c396cd3'
     ),
     'backend/app/services/bootstrap_service.py': (
         'fcb2aa57ab322e3cc6f23accbedd7da6585f4ff66676a1764fbe4315b02acfb4'
@@ -442,6 +442,30 @@ CORPUS_SHA256 = {
     ),
     'backend/app/services/task_service.py': (
         '9f08a450715df41a7bbb1de6f47265cea7928fbbb6b737b84cbef0f5bfb7fe77'
+    ),
+    'backend/app/repositories/context_package_repository.py': (
+        'dfb0b7e22b3f1d29f470e7d037feb770cf12062e67b2a26eee905e6dd62a6b80'
+    ),
+    'backend/app/repositories/context_source_repository.py': (
+        'ff9a8560ad9d281ef4921128e205cd2611a9c23eac54d60d531f43935c1118dc'
+    ),
+    'backend/app/repositories/runtime_start_repository.py': (
+        '716c2b5a84a15e693f884ccef9be525653a5bb39c8c647c69df4026af33e1838'
+    ),
+    'backend/app/repositories/synthetic_resolution_repository.py': (
+        'bd4807608592fb8bf949164cf06870f32c600114986ae0f299aa8239f0aad391'
+    ),
+    'backend/app/services/context_assembly.py': (
+        '6deae9a52ad3a4ab9eda8bd5a9a041ea0355cb5c7952f667fa41086c60b06ebe'
+    ),
+    'backend/app/services/context_package_service.py': (
+        'f21655a80c241578412c12270466aef1bd904af4351116ef6662d729b64e6509'
+    ),
+    'backend/app/services/context_source_reader.py': (
+        '66c926da41058a52a43d3648023b47a4fe7926caef56ed9ed59306094e34e601'
+    ),
+    'backend/app/services/runtime_start_service.py': (
+        '6d5668426b5039f7dcf3fa13791ca95851ce665af53a345ec799d3e6eb45b614'
     ),
 }
 DELEGATED_CALLERS = {

@@ -119,7 +119,9 @@ from app.core.preproduction_guard import require_session
 from app.db.base import Base
 from app.models.agent_definition import AgentDefinition
 from app.models.audit_record import AuditRecord
+from app.models.context_package import ContextPackage
 from app.models.enterprise_object import EnterpriseObject
+from app.models.runtime_session import RuntimeSession
 from app.models.task import Task
 from app.models.user import User
 from app.models.workspace import Workspace
@@ -143,6 +145,8 @@ SUBJECT_COLUMNS: Final[Mapping[type, str]] = MappingProxyType(
         EnterpriseObject: "subject_enterprise_object_id",
         Task: "subject_task_id",
         AgentDefinition: "subject_agent_definition_id",
+        ContextPackage: "subject_context_package_id",
+        RuntimeSession: "subject_runtime_session_id",
     }
 )
 
@@ -315,22 +319,23 @@ class AuditService:
             raise ValueError("ordinary audit requires actor attribution")
         validate_actor(session, actor_context, workspace_id)
 
-        if isinstance(subject, AgentDefinition):
+        if isinstance(subject, (AgentDefinition, ContextPackage, RuntimeSession)):
+            model = type(subject)
             # A-19 requires the exact persisted identity and trusted Workspace.
             # An ORM instance can stay marked persistent after its row is gone.
             if expected_workspace_id is None or state.identity != (subject_id,):
                 raise ValueError(
-                    "AgentDefinition audit requires a persisted identity and Workspace"
+                    "Audit requires a persisted identity and Workspace"
                 )
             with session.no_autoflush:
                 persisted_id = session.scalar(
-                    select(AgentDefinition.id).where(
-                        AgentDefinition.id == subject_id,
-                        AgentDefinition.workspace_id == expected_workspace_id,
+                    select(model.id).where(
+                        model.id == subject_id,
+                        model.workspace_id == expected_workspace_id,
                     )
                 )
             if persisted_id is None:
-                raise ValueError("AgentDefinition audit subject is missing from its Workspace")
+                raise ValueError("Audit subject is missing from its Workspace")
 
         # 11. Exactly the mapped subject column is populated.
         record = AuditRecord(

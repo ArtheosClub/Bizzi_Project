@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from sqlalchemy import create_engine, delete, func, select, text
+from sqlalchemy import create_engine, delete, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -23,8 +23,9 @@ from app.core.preproduction_guard import (
     require_test_destination,
     resolve_policy,
 )
-from app.models import AuditRecord, EnterpriseObject, RuntimeSession, User, Workspace
+from app.models import EnterpriseObject, User, Workspace
 from app.repositories import enterprise_object_repository as repository
+from tests.ci_compose_verification import TABLES
 
 PREPARATION_ID = "MVP-OPTION-L-IMPLEMENTATION-2026-10-08"
 PREPARATION_SHA = "c758a1a01725262dc89e1c03d09df250d73dc0c741565e8bb1f2ff2b905f7fb9"
@@ -267,12 +268,9 @@ def engine():
             "bizzi_test", "bizzi"
         )
         revisions = connection.execute(text("SELECT version_num FROM alembic_version"))
-        assert revisions.scalars().all() == ["wp23_01"]
-        from app.models import AgentDefinition, Event, Task, WorkspaceMembership
-
-        for model in (User, Workspace, EnterpriseObject, WorkspaceMembership,
-                      AuditRecord, Task, AgentDefinition, Event, RuntimeSession):
-            assert connection.scalar(select(func.count()).select_from(model)) == 0
+        assert revisions.scalars().all() == ["wp25_01"]
+        for table in TABLES:
+            assert connection.scalar(text("SELECT count(*) FROM " + table)) == 0
     yield engine
     engine.dispose()
 
@@ -298,15 +296,13 @@ def _durable_record(directory_variable, name, value):
 
 
 def _verify_lock_fixture(session, user_id, workspace_id, object_id):
-    from app.models import AgentDefinition, Event, Task, WorkspaceMembership
 
     require_session(session)
-    models = [User, Workspace, EnterpriseObject, WorkspaceMembership, AuditRecord,
-              Task, AgentDefinition, Event, RuntimeSession]
-    counts = {model.__tablename__: session.scalar(select(func.count()).select_from(model))
-              for model in models}
-    expected = {model.__tablename__: int(model in (User, Workspace, EnterpriseObject))
-                for model in models}
+    counts = {
+        table: session.scalar(text("SELECT count(*) FROM " + table)) for table in TABLES
+    }
+    expected = {table: int(table in {"users", "workspaces", "enterprise_objects"})
+                for table in TABLES}
     if counts != expected:
         raise RuntimeError("STOP: unexpected fixture rows or committed history")
     user = session.get(User, user_id)

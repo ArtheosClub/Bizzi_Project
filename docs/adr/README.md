@@ -65,3 +65,5 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0020](0020-same-repository-wp-pr-ci-admission.md) | Admit same-repository WP pull requests to synthetic CI | Accepted |
 | [0021](0021-bounded-synthetic-task-created-emission.md) | Place `task.created` emission in TaskService for bounded synthetic intake (P4-A17) | Accepted |
 | [0022](0022-bounded-synthetic-wp23-content-and-r9.md) | Store durable request content and the exact R9 link in the bounded synthetic WP23 intake (P4-A20) | Accepted |
+| [0023](0023-synthetic-no-call-catalog-and-e1.md) | Bounded synthetic no-call catalog, ADR-0004 exception and E1 pin | Accepted |
+| [0024](0024-context-package-audit-subject.md) | ContextPackage audit subject and first-writer obligations | Accepted |

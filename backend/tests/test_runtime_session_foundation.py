@@ -34,9 +34,11 @@ def test_exact_schema_and_model_registration(identity_db):
         ("task_id", True),
         ("agent_definition_id", True),
         ("created_at", False),
+        ("phase", True),
+        ("state_version", True),
     ]
     assert all(isinstance(c["type"], UUID) and c["default"] is None for c in columns[:4])
-    timestamp = columns[-1]
+    timestamp = columns[4]
     assert isinstance(timestamp["type"], DateTime) and timestamp["type"].timezone
     assert timestamp["default"] == "now()"
     primary_key = metadata.get_pk_constraint(TABLE)
@@ -65,8 +67,14 @@ def test_exact_schema_and_model_registration(identity_db):
             index.get("dialect_options", {}).get("postgresql_using", "btree"),
         )
         for index in metadata.get_indexes(TABLE)
-    ] == [(INDEX, ["workspace_id"], False, "btree")]
-    assert metadata.get_unique_constraints(TABLE) == metadata.get_check_constraints(TABLE) == []
+    ] == [
+        (INDEX, ["workspace_id"], False, "btree"),
+        ("uq_runtime_sessions_running_task", ["task_id"], True, "btree"),
+    ]
+    assert metadata.get_unique_constraints(TABLE) == []
+    assert {c["name"] for c in metadata.get_check_constraints(TABLE)} == {
+        "ck_runtime_sessions_running_task", "ck_runtime_sessions_valid_lifecycle"
+    }
     model = Base.metadata.tables[TABLE]
     assert model is RuntimeSession.__table__
     assert [(c.name, c.nullable) for c in model.columns] == [
@@ -77,9 +85,10 @@ def test_exact_schema_and_model_registration(identity_db):
         fk.name: (fk.column_keys, fk.elements[0].target_fullname)
         for fk in model.foreign_key_constraints
     } == {name: ([column], f"{target}.id") for name, (column, target) in FOREIGN_KEYS.items()}
-    assert [(i.name, list(i.columns.keys()), i.unique) for i in model.indexes] == [
-        (INDEX, ["workspace_id"], False)
-    ]
+    assert {(i.name, tuple(i.columns.keys()), i.unique) for i in model.indexes} == {
+        (INDEX, ("workspace_id",), False),
+        ("uq_runtime_sessions_running_task", ("task_id",), True),
+    }
 
 
 @pytest.fixture
@@ -144,7 +153,7 @@ def test_fk_preserves_references_on_delete(identity_db, session_targets, target_
     assert (row.task_id, row.agent_definition_id) == (task.id, agent.id)
 
 
-def test_application_has_no_runtime_session_access():
+def test_runtime_session_access_stays_within_a24_and_audit():
     root = Path(__file__).resolve().parents[1] / "app"
     protected = re.compile(r"\b(?:RuntimeSession|runtime_session|runtime_sessions)\b")
     catalog_labels = {
@@ -156,7 +165,11 @@ def test_application_has_no_runtime_session_access():
     }
     for path in root.rglob("*.py"):
         module = path.relative_to(root).as_posix()
-        if module == "models/runtime_session.py":
+        if module in {
+            "models/runtime_session.py", "models/runtime_start.py",
+            "repositories/runtime_start_repository.py", "services/runtime_start_service.py",
+            "services/audit_actions.py", "services/audit_service.py",
+        }:
             continue
         tree = ast.parse(path.read_text())
         docstrings = {

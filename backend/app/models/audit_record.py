@@ -83,7 +83,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 #: Named per `app/db/base.py`'s convention (`ck_%(table_name)s_%(constraint_name)s`).
-#: Sum of seven `IS NOT NULL` casts equalling 1 -- Q2-EX-O1's exactly-one
+#: Sum of eight `IS NOT NULL` casts equalling 1 -- Q2-EX-O1's exactly-one
 #: guarantee, expressed directly over this table's own persisted columns.
 EXACTLY_ONE_SUBJECT_REFERENCE = (
     "(CAST(subject_workspace_id IS NOT NULL AS INTEGER) + "
@@ -92,7 +92,8 @@ EXACTLY_ONE_SUBJECT_REFERENCE = (
     "CAST(subject_workspace_membership_id IS NOT NULL AS INTEGER) + "
     "CAST(subject_task_id IS NOT NULL AS INTEGER) + "
     "CAST(subject_agent_definition_id IS NOT NULL AS INTEGER) + "
-    "CAST(subject_runtime_session_id IS NOT NULL AS INTEGER)) = 1"
+    "CAST(subject_runtime_session_id IS NOT NULL AS INTEGER) + "
+    "CAST(subject_context_package_id IS NOT NULL AS INTEGER)) = 1"
 )
 
 
@@ -178,6 +179,10 @@ class AuditRecord(Base):
         UUID(as_uuid=True), nullable=True
     )
     subject_runtime_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+
+    subject_context_package_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
 

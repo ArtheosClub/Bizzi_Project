@@ -292,6 +292,11 @@ expected to fall on the same calendar date.
 | A-18 | WP19 | 2026-11-29 | **Approved by Owner, Р-31 / Р-32** | Option A adds two nullable UUID audit subject paths and the seven-path CHECK without admitting writers. P-A18 moves validation, Workspace rejection and atomic rollback evidence from Block 6 §7 step 2 to each kind’s first admitted writer amendment in step 3. WP19 stays 🟡. Record `BIZZI-OWNER-PACKET-P-R31-R32-2026-11-29`, receipt SHA-256 `23aeffe24cbfca74c8dfdfaed8ae07a8fb867412da2b39978e5077c90f6f0206`; A-18 rev2 SHA-256 `cff27be1a40afd567b80922c1d5b6af74520b3f7eacde0d767b4037368fcdb72`. |
 | A-19 | WP14 | 2026-12-01 | **Approved by Owner, Р-43** | Admit one internal human-performed AgentDefinition creation service under Q07 owner-only policy, reading the trusted request scope and auditing the same-transaction typed subject under P-A18. Creation starts in `active`. No endpoint, lifecycle changes, schema, config or Event. WP14 stays 🟡, existing dependency graph preserved. |
 | A-20 | WP13, WP15, WP23 | 2026-12-01 | **Approved by Owner, Р-47** | For the admitted synthetic intake, commit six bounded immutable request fields on the existing business_request EO and the Task’s R9 pointer to that exact fresh EO. Keep the endpoint-owned transaction, both audits, existing Task creation Event and task-id-only response. [ADR-0022](../docs/adr/0022-bounded-synthetic-wp23-content-and-r9.md) records P4-A20. |
+| A-21 | WP14 | 2026-12-02 | **Approved by Owner, Р-57** | Synthetic-only no-call catalog and Workspace enablement; one resolver; reconstructable immutable E1 pin; [ADR-0023](../docs/adr/0023-synthetic-no-call-catalog-and-e1.md). WP graph unchanged. |
+| A-22 | WP20 | 2026-12-02 | **Approved by Owner, Р-58** | Replaces A-06 for the admitted P1 synthetic slice only. One immutable ContextPackage, exact C2-1 content and provenance, and an independently authorized, audited create in the start transaction. Bounded ADR-0005 no-emission disposition. |
+| A-23 | WP24, WP14 A-19 lock only | 2026-12-02 | **Approved by Owner, Р-61** | Exactly one active AgentDefinition in the trusted Workspace, selected before assembly and revalidated at commit. A-19 and start take the same Workspace FOR NO KEY UPDATE lock. No persisted assignment. |
+| A-24 | WP21 | 2026-12-02 | **Approved by Owner, Р-62** | One synthetic, human-requested P1 start with immutable transition, E1, package binding, audit and idempotency. Existing typed links retained. Bounded no-emission disposition for runtime_session.started. |
+| A-25 | WP25 | 2026-12-02 | **Approved by Owner, Р-63** | Assembly inside P1, one consistent exact Task/R9 view. Effective only with the S4c reader implemented and evidenced before assembly. |
 
 **A-01 rationale.** WP13's original criteria were written before D07
 (`D07_STATE_SEMANTICS.md`) was approved and closed on 2026-07-22. D07 §6
@@ -1150,6 +1155,35 @@ The internal service may be imported and invoked only by its synthetic tests out
 | WP30 | Decision Record and Events | P0 | WP18, WP19, WP29 | WP31, WP34 | Decision and related events/audit records persisted |
 | WP31 | Task and Session Completion | P0 | WP21, WP30 | WP32 | Task/session statuses close consistently with result references |
 | WP32 | Internal End-to-End Demo | P0 | WP23–WP31 | WP33–WP39 | Full scenario runs from request to visible approved result |
+
+### Amendment approval records A-21–A-25 and synthetic start (packet AF)
+
+Owner record `BIZZI-OWNER-PACKET-AF-R57-R65-2026-12-02`; receipt `workflow_BIZZI/2026-10_adw02/mvp_revision_2_owner_records_audit_2026-10-04/queue_owner_packet_af_slice1_p1_start_2026-12-02_RECORDING.json`, SHA-256 `75c500753bbe1c72157e562e0e95c5321ca3f999e774c50ca835d31e64a89e03`. Exact approved scope rev6 SHA-256 `bea813825e97793d98e659cf500ef6ea52f1feac47f3e28c545e0948ef3a65ef`; Q-235 APPROVE.
+
+| Amendment or decision | Owner grant | Bounded effect |
+|---|---|---|
+| A-21 / ADR-0023 | Р-57 | Fixtures only; no provider credentials, product catalog writers or invocation. |
+| A-22 | Р-58 | Package create only in P1, closed allowlist, source provenance and immutable record. |
+| ADR-0024 | Р-59 | Eighth audit subject; context_package.created; no copied content. |
+| Q07 / WP17 sequence | Р-60 | Approves the four exact-operation entries below before full WP17; recheck when WP17 changes. |
+| A-23 | Р-61 | WP24 exact-one selection and bounded A-19 mutex change; no assignment writer. |
+| A-24 | Р-62 | Start transition, Workspace/user-scoped 24 h idempotency, one running session per Task, atomic writes and both audits. |
+| A-25 | Р-63 | Effective only after the exact-source reader is implemented and evidenced. |
+| Venue | Р-64 | Internal, synthetic test-only; Compose only migrates and checks schema, empty state and health. |
+| Implementation | Р-65 | One PR and one whole-candidate Claude review; Record L and merge require separate admissions. |
+
+| Q07 operation | Actor | Exact scope |
+|---|---|---|
+| runtime_session.start | Authenticated Workspace owner | Synchronous start for the exact Task; includes scoped selection/recheck. Both mutations are named; each has its own check. |
+| context_package.create | Same human | Exact Workspace and Task, one package for the committing start. |
+| context_source.read | Same human | Exact Task and its one A-20 R9 source, independently authorized before copy. |
+| runtime_session.replay_read | Same human | Scoped session and package identity and state, with no package contents. |
+
+The operation checks use trusted ActorContext and current persisted ownership
+facts, with uniform non-leaking denials. The N-only WP17 disposition and other
+existing Q07 grants do not extend to these operations. The WP dependency graph
+is unchanged; D-15, WP26, OI-001 and Gate D remain open. No provider, external
+endpoint, execution, conclusion, Result or Event enablement follows.
 
 ### Gate D · recorded N exercise boundary (2026-11-23)
 

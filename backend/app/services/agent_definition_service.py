@@ -14,6 +14,7 @@ from app.core.errors import AccessDeniedError
 from app.core.preproduction_guard import require_session
 from app.models.agent_definition import PHASE_ACTIVE, AgentDefinition
 from app.repositories import agent_definition_repository
+from app.repositories.workspace_repository import lock_for_runtime_configuration
 from app.services.audit_actions import AGENT_DEFINITION_CREATED
 from app.services.audit_service import AuditService, validate_actor
 
@@ -24,6 +25,8 @@ def create_agent_definition(session: Session, *, actor_context: ActorContext) ->
     if actor_context is None:
         raise AccessDeniedError()
     workspace_id = actor_context.workspace_id
+    if not lock_for_runtime_configuration(session, workspace_id):
+        raise AccessDeniedError()
     try:
         # Re-read persisted ownership and attribution before any mutation.
         validate_actor(session, actor_context, workspace_id)

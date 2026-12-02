@@ -164,6 +164,8 @@ A-20 (Р-47, [ADR-0022](../docs/adr/0022-bounded-synthetic-wp23-content-and-r9.m
 
 ## WP14 — AgentDefinition Model 🟡
 
+**A-21 (Р-57).** WP14 synthetic no-call configuration remainder only, under ADR-0023. Global Provider and Model reachability is confined to the Workspace-gated resolver. The bounded A-19 mutex remains test-only (A-23). Real-provider D-15 is open.
+
 Split by Amendment A-10 (`MVP_WORK_PACKAGE_PLAN.md` § Gate C —
 Amendments; approved 2026-08-24 by Project Owner) into a schema
 foundation — now ready — and a deferred runtime/configuration
@@ -726,6 +728,8 @@ operational audit core below; actor attribution remains deferred.
 
 ## WP20 — ContextPackage Model 🔴
 
+**A-22 (Р-58/Р-59).** A-06 is replaced for the admitted P1 synthetic path only. The standalone immutable package copies the C2-1 allowlist with scoped provenance and its own audit under ADR-0024. No RuntimeEvent.
+
 Blocked by Amendment A-06 (`MVP_WORK_PACKAGE_PLAN.md` § Gate C —
 Amendments; approved 2026-08-08 by Project Owner). Not a field-list
 narrowing like A-02/A-04 — there is no approved field set to narrow to.
@@ -809,6 +813,8 @@ established as that source.
 ADW-06 Stage 1 is published and is the governing semantic source this entry waited for: ContextPackage is a standalone, immutable, create-only, Workspace-scoped aggregate (C1-1 O2, final per C3-6), with the closed allowlist of Р-50 and creation together with the session start (Р-53, P1). This clears a semantic prerequisite only: **A-06 stays in force** and WP20 stays 🔴 until a separately approved WP20 amendment. Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
 
 ## WP21 — RuntimeSession Model 🟡
+
+**A-24 (Р-62).** One human-performed start in the synthetic tests. Commit package and audit, session and immutable transition, its audit and durable idempotency fact atomically. E1 is self-describing. Conclusion, reconciliation, execution and Event enablement remain deferred.
 
 **A-16 foundation only.** Approved by the Project Owner under Р-21, record
 `BIZZI-OWNER-PACKET-K-R21-R22-2026-11-29`. A-16 rev2 SHA-256
@@ -921,6 +927,8 @@ claim that the current synthetic implementation grants production scope.
 
 ## WP24 — Agent Selection and Assignment 🟡
 
+**A-23 (Р-61).** Exactly one active AgentDefinition in the trusted Workspace before configuration resolution. Recheck under the shared Workspace predicate lock. No persisted assignment or product definition writer.
+
 - **Goal**: task assigned to Process Analysis Agent by explicit rule.
 - **Dependencies**: WP14 (🟡 — specifically WP14's deferred runtime/
   configuration remainder, not its schema foundation), WP15, WP23.
@@ -935,6 +943,8 @@ claim that the current synthetic implementation grants production scope.
 ADW-05 Stage 1: exactly one `active` AgentDefinition, selected at the start of a human-requested run and revalidated at session start; no persisted assignment; realizes WP02's Chief Orchestrator step for MVP (Р-38 B2-9). Selection is not authorization (chapter §5). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
 
 ## WP25 — Minimal Context Assembly 🟡
+
+**A-25 (Р-63).** The independently admitted S4c exact Task/R9 reader and evidence precede WP25. Assemble by value under locks inside P1. Any refusal leaves neither mutation or its artifacts.
 
 - **Goal**: task and related object produce a valid context package.
 - **Dependencies**: WP20, WP23, WP24 (🟡).
