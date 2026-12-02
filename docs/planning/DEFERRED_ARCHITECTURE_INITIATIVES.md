@@ -230,3 +230,9 @@ textually possible, and this entry resolves neither.
 - WP18's schema design reaches a point requiring — or explicitly and
   deliberately declining — a commit-phase state, field, or timestamp
   for Domain Event.
+
+## D-26 — W3 Result recovery after a completed session
+
+Slice 2b records Result only via the private synthetic continuation after a confirmed fresh completion. A verified missing Result after completion (W3) leaves the Task slot free and D10 Invariant 3 unmet for that output. An unknown recording outcome stays unknown until read-only resolution. R12 C6 remains unconditional.
+
+Owner: ADW-05/WP28, with required ADW-02/ADW-03 identity and policy admissions. Reopen when a W3 session first needs recovery or before any non-test use, whichever comes first. A future recovery path will need a separate trusted-origin admission. Р-91 option a, packet AL.

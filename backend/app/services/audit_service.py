@@ -113,6 +113,7 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
+import app.repositories.result_repository as result_repository
 from app.core.actor_context import ActorContext, ServiceActorContext
 from app.core.authorization import AuthorizationService
 from app.core.preproduction_guard import require_session
@@ -121,6 +122,7 @@ from app.models.agent_definition import AgentDefinition
 from app.models.audit_record import AuditRecord
 from app.models.context_package import ContextPackage
 from app.models.enterprise_object import EnterpriseObject
+from app.models.result import Result
 from app.models.runtime_session import RuntimeSession
 from app.models.runtime_start import RuntimeStartTransition
 from app.models.task import Task
@@ -132,6 +134,7 @@ from app.services.audit_actions import (
     ALLOWED_ACTIONS_BY_SUBJECT_TYPE,
     BOOTSTRAP_ACTIONS,
     MEMBERSHIP_BOOTSTRAP_CREATED,
+    RESULT_RECORDED,
     RUNTIME_SESSION_CONCLUDED,
     USER_BOOTSTRAP_CREATED,
     WORKSPACE_BOOTSTRAP_CREATED,
@@ -149,6 +152,7 @@ SUBJECT_COLUMNS: Final[Mapping[type, str]] = MappingProxyType(
         AgentDefinition: "subject_agent_definition_id",
         ContextPackage: "subject_context_package_id",
         RuntimeSession: "subject_runtime_session_id",
+        Result: "subject_result_id",
     }
 )
 
@@ -248,13 +252,14 @@ class AuditService:
         #    membership test: a non-string action (unhashable, e.g. a list
         #    or dict) must not reach `in` and raise TypeError there,
         #    which is reserved for check 1 alone.
-        if action == RUNTIME_SESSION_CONCLUDED:
+        if action in (RUNTIME_SESSION_CONCLUDED, RESULT_RECORDED):
+            expected_type = RuntimeSession if action == RUNTIME_SESSION_CONCLUDED else Result
             if (
-                subject_type is not RuntimeSession
+                subject_type is not expected_type
                 or actor_context is not None
                 or service_context is None
             ):
-                raise ValueError("conclusion audit requires service attribution")
+                raise ValueError("runtime audit requires service attribution")
         elif (
             service_context is not None
             or not isinstance(action, str)
@@ -329,6 +334,43 @@ class AuditService:
             if type(actor_context) is not ActorContext:
                 raise ValueError("ordinary audit requires actor attribution")
             validate_actor(session, actor_context, workspace_id)
+        elif isinstance(subject, Result):
+            if detached_content != {
+                "result_id": [None, str(subject_id)],
+                "source_session_id": [None, str(subject.source_session_id)],
+                "content_sha256": [None, subject.content_sha256],
+            }:
+                raise ValueError("Result audit content must identify the exact persisted fact")
+            require_session(session)
+            with session.no_autoflush:
+                current = result_repository.source(
+                    session,
+                    workspace_id,
+                    subject.source_session_id,
+                    lock=False,
+                )
+                facts = (
+                    None if current is None else result_repository.source_facts(session, current)
+                )
+            if (
+                current is None
+                or facts is None
+                or current.task_id != subject.task_id
+                or current.agent_definition_id != subject.agent_definition_id
+                or facts[1].format_version != "bizzi-handoff/1"
+                or facts[1].content != subject.content
+                or subject.recorder_principal != service_context.principal
+                or subject.recorder_origin != service_context.origin
+                or subject.authority_basis != service_context.authority_basis
+            ):
+                raise ValueError("Result audit requires the exact persisted source and recorder")
+            AuthorizationService().assert_result_record(
+                service_context,
+                workspace_id=workspace_id,
+                invocation_id=subject.recording_invocation_id,
+                phase=current.phase,
+                disposition=current.disposition,
+            )
         else:
             require_session(session)
             with session.no_autoflush:
@@ -344,7 +386,7 @@ class AuditService:
                 service_context, workspace_id=workspace_id, invocation_id=invocation_id
             )
 
-        if isinstance(subject, (AgentDefinition, ContextPackage, RuntimeSession)):
+        if isinstance(subject, (AgentDefinition, ContextPackage, RuntimeSession, Result)):
             model = type(subject)
             # A-19 requires the exact persisted identity and trusted Workspace.
             # An ORM instance can stay marked persistent after its row is gone.

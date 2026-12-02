@@ -73,6 +73,8 @@ class StartReply:
     package_state: str | None = None
     disposition: str | None = None
     dispatch_invocation_id: UUID | None = None
+    result_id: UUID | None = None
+    result_state: str | None = None
     _workspace_id: UUID | None = field(default=None, repr=False, compare=False)
 
 
@@ -121,7 +123,14 @@ def _lookup(session: Session, actor: ActorContext, key: str, task_id: UUID) -> S
     if reply is None:
         raise AccessDeniedError()
     return StartReply(
-        StartStatus.REPLAY, fact.session_id, reply[0], reply[1], "frozen", reply[2], reply[3]
+        StartStatus.REPLAY,
+        fact.session_id,
+        reply[0],
+        reply[1],
+        "frozen",
+        reply[2],
+        reply[3],
+        result_id=reply[4],
     )
 
 

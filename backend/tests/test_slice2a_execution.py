@@ -14,6 +14,7 @@ from app.models import (
     ContextPackage,
     Model,
     Provider,
+    Result,
     RuntimeConclusionIdempotency,
     RuntimeConclusionTransition,
     RuntimeOutputHandoff,
@@ -45,6 +46,7 @@ def executable(scenario):  # noqa: F811
     finally:
         with sessions.begin() as db:
             for table in (
+                Result,
                 RuntimeOutputHandoff,
                 RuntimeConclusionIdempotency,
                 RuntimeConclusionTransition,
@@ -296,6 +298,10 @@ def test_failed_disposition(executable, monkeypatch, case):
     with sessions() as db:
         assert db.scalar(select(RuntimeConclusionTransition.reason)) == case
         assert db.scalar(select(RuntimeOutputHandoff.id)) is None
+        assert db.scalar(select(Result.id)) is None
+        assert (
+            db.scalar(select(AuditRecord.id).where(AuditRecord.action == "result.recorded")) is None
+        )
     assert counts(executable) == (1, 1, 1, 1, 1, 0)
 
 

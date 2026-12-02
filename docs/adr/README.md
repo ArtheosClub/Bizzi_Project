@@ -70,3 +70,6 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0023 addendum](0023-addendum-executable-synthetic-e1.md) | Executable synthetic E1 and its start binding | Accepted |
 | [0025](0025-bounded-runtime-alpha-and-exact-grants.md) | Bounded runtime α and exact-operation grants | Accepted |
 | [0026](0026-runtime-conclusion-audit-service-attribution.md) | RuntimeSession conclusion audit service attribution | Accepted |
+| [0025 addendum](0025-addendum-wp28-result-grant.md) | Exact WP28 Result grant and S4d replay | Accepted |
+| [0026 addendum](0026-addendum-result-audit-attribution.md) | Total attribution check for Result audit | Accepted |
+| [0027](0027-result-audit-subject.md) | Explicit Result audit subject | Accepted |

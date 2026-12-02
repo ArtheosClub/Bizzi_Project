@@ -1,7 +1,7 @@
 # C3 — current bounded synthetic backend components
 
-Baseline before slice 2a: 143fa111d335fc0c5119abd80aaba86b252916bd.
-This view includes the A-26–A-30 synthetic slice 2a candidate.
+Baseline before slice 2b: 3539e32a02ff89349f3c70e2e47c3b549551a7fa.
+This view includes the A-31–A-35 synthetic slice 2b candidate.
 This document describes implementation structure, not production exposure,
 completion of entire WPs, full D07 compliance or non-authority certification.
 A-13 is NOT APPROVED; its erroneous approval was corrected with external audit
@@ -54,6 +54,13 @@ flowchart TB
     run --> projection
     run --> response
     run --> writer
+    record["WP28 Result recorder / separate transaction"]
+    resultRepo["Scoped immutable Result repository"]
+    run -->|after confirmed completion commit| record
+    record --> authorization
+    record --> resultRepo
+    record --> audit
+    resultRepo --> db
     writer --> conclusionRepo
     writer --> audit
     conclusionRepo --> db
@@ -116,6 +123,7 @@ flowchart TB
 | AgentDefinition | WP24 exact-one active selection and A-19 test-only creation | Shared Workspace mutex, revalidate at commit |
 | P1 start | Internal synthetic service, one transaction and scoped replay | Executable fixtures bind the confirmed invocation |
 | Runtime continuation | One-use synthetic dispatch and audited WP21 conclusion | Test-only, no endpoint or provider call |
+| Result | Independent WP28 transaction after completed conclusion | Atomic α audit, scoped S4d ID; no recovery, validation or Decision |
 | ContextPackage | Exact-source assembly, audited create-only package | No independent writer or package content on replay |
 | E1 resolution | One synthetic catalog/configuration path | Workspace-gated; global identities under ADR-0023 |
 | RuntimeEvent | A-17 Task Event on intake; disabled for P1 start and package | Explicit A-22/A-24 no-emission dispositions |
@@ -172,3 +180,5 @@ SHA-256 `0e04a7ac047aca46f88084520b947daffb47c2b26ea7838827d962524ac6ec29`. This
 - [ADR-0023 synthetic E1 catalog](../adr/0023-synthetic-no-call-catalog-and-e1.md) and [ADR-0024 package audit](../adr/0024-context-package-audit-subject.md). Owner record `BIZZI-OWNER-PACKET-AF-R57-R65-2026-12-02`; receipt `workflow_BIZZI/2026-10_adw02/mvp_revision_2_owner_records_audit_2026-10-04/queue_owner_packet_af_slice1_p1_start_2026-12-02_RECORDING.json`, SHA-256 `75c500753bbe1c72157e562e0e95c5321ca3f999e774c50ca835d31e64a89e03`. Exact approved scope rev6 SHA-256 `bea813825e97793d98e659cf500ef6ea52f1feac47f3e28c545e0948ef3a65ef`; Q-235 APPROVE.
 
 - Slice 2a: [ADR-0023 addendum](../adr/0023-addendum-executable-synthetic-e1.md), [ADR-0025](../adr/0025-bounded-runtime-alpha-and-exact-grants.md), [ADR-0026](../adr/0026-runtime-conclusion-audit-service-attribution.md) and the AI/AJ approval records in the [WP plan](../../50_IMPLEMENTATION/MVP_WORK_PACKAGE_PLAN.md).
+
+- Slice 2b: [ADR-0025 addendum](../adr/0025-addendum-wp28-result-grant.md), [ADR-0026 addendum](../adr/0026-addendum-result-audit-attribution.md), [ADR-0027](../adr/0027-result-audit-subject.md) and packet AL in the [WP plan](../../50_IMPLEMENTATION/MVP_WORK_PACKAGE_PLAN.md).

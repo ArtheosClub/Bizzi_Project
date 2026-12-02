@@ -43,6 +43,27 @@ class AuthorizationService:
         ):
             raise AccessDeniedError()
 
+    def assert_result_record(
+        self,
+        context: ServiceActorContext,
+        *,
+        workspace_id: UUID,
+        invocation_id: UUID,
+        phase: str | None,
+        disposition: str | None,
+    ) -> None:
+        if (
+            type(context) is not ServiceActorContext
+            or context.principal != ALPHA_PRINCIPAL
+            or context.origin != RUNNER_ORIGIN
+            or context.authority_basis != CONCLUSION_BASIS
+            or context.workspace_id != workspace_id
+            or context.invocation_id != invocation_id
+            or phase != "concluded"
+            or disposition != "completed"
+        ):
+            raise AccessDeniedError()
+
     def assert_runtime_start_replay(
         self, context: ActorContext, *, workspace_id: UUID, requester_id: UUID
     ) -> None:

@@ -20,6 +20,10 @@ MATRIX = {
     },
     "app.services.runtime_start_service": {"app.services.runtime_execution_service"},
     "app.services.runtime_execution_service": set(),
+    "app.services.runtime_result_service": {"app.services.runtime_execution_service"},
+    "app.repositories.result_repository": {
+        "app.services.runtime_result_service", "app.services.audit_service",
+    },
     "app.repositories.runtime_conclusion_repository": {"app.services.runtime_execution_service"},
     "app.repositories.runtime_start_repository": {"app.services.runtime_start_service"},
     "app.repositories.context_package_repository": {"app.services.context_package_service"},

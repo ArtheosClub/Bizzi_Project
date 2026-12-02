@@ -93,19 +93,22 @@ EXACTLY_ONE_SUBJECT_REFERENCE = (
     "CAST(subject_task_id IS NOT NULL AS INTEGER) + "
     "CAST(subject_agent_definition_id IS NOT NULL AS INTEGER) + "
     "CAST(subject_runtime_session_id IS NOT NULL AS INTEGER) + "
-    "CAST(subject_context_package_id IS NOT NULL AS INTEGER)) = 1"
+    "CAST(subject_context_package_id IS NOT NULL AS INTEGER) + "
+    "CAST(subject_result_id IS NOT NULL AS INTEGER)) = 1"
 )
 
 
 SERVICE_ATTRIBUTION = (
     "(service_principal IS NULL AND service_origin IS NULL AND authority_basis IS NULL "
-    "AND action IS NOT NULL AND action <> 'runtime_session.concluded') OR "
+    "AND action IS NOT NULL AND action NOT IN ('runtime_session.concluded', 'result.recorded')) OR "
     "(service_principal IS NOT NULL AND service_origin IS NOT NULL AND authority_basis IS NOT NULL "
-    "AND action IS NOT NULL AND subject_runtime_session_id IS NOT NULL "
+    "AND action IS NOT NULL "
     "AND actor_id IS NULL AND membership_id IS NULL "
     "AND service_principal = 'platform_runtime_alpha' "
     "AND service_origin = 'trusted_runtime_runner' "
-    "AND authority_basis = 'adw05_b3_7' AND action = 'runtime_session.concluded')"
+    "AND authority_basis = 'adw05_b3_7' AND ("
+    "(action = 'runtime_session.concluded' AND subject_runtime_session_id IS NOT NULL) OR "
+    "(action = 'result.recorded' AND subject_result_id IS NOT NULL)))"
 )
 
 
@@ -208,6 +211,8 @@ class AuditRecord(Base):
         nullable=False,
         server_default=func.now(),
     )
+
+    subject_result_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
     def __repr__(self) -> str:
         return f"<AuditRecord id={self.id!r} action={self.action!r}>"

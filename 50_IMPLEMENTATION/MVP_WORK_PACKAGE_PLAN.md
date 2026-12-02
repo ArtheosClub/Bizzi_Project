@@ -1156,6 +1156,20 @@ The internal service may be imported and invoked only by its synthetic tests out
 | WP31 | Task and Session Completion | P0 | WP21, WP30 | WP32 | Task/session statuses close consistently with result references |
 | WP32 | Internal End-to-End Demo | P0 | WP23–WP31 | WP33–WP39 | Full scenario runs from request to visible approved result |
 
+### Amendment approval records A-31–A-35 and the WP28 Result (packet AL)
+
+Owner record `BIZZI-OWNER-PACKET-AL-R87-R93-2026-12-02`, receipt SHA-256 `6ead5ed311277a55fd839f8f2bc4a1799d1abd646cdab5387ba4a0611ae37866`, Q-279 RECORDING VERIFIED. Approved slice 2b scope rev3 SHA-256 `4f49f5754c482e89b3634ae5771cdcd4bc07502f09d73924c0967abc91f0ad47` (Q-276 APPROVE), based on the verified 2a merge `3539e32a02ff89349f3c70e2e47c3b549551a7fa`. Р-93 authorizes one PR with the checklist recorded before editing. Record L and merge require separate admission.
+
+| Amendment | WP | Approved contract |
+|---|---|---|
+| A-31 | WP28 | Р-87/Р-90, immutable by-value Result per completed source, canonical digest, scoped Task lookup, separate α recorder and atomic audit. |
+| A-32 | WP17 | Р-89/Р-92, `result.record` only for the trusted post-commit capability with persisted source/Workspace checks and separate recording invocation. S4d extends full-match owner replay with the scoped Result ID only, under fresh authority. ADR-0006 disposition in the ADR-0025 addendum. Re-check at full WP17. |
+| A-33 | WP27 | Р-90, private continuation only from a confirmed fresh completed commit. Conclusion releases its transaction first. Source uniqueness arbitrates writers. An unproven commit and read-only miss stay unknown; no retry or W3 classification from a miss. |
+| A-34 | WP19 | Р-88/Р-89, ADR-0027 typed Result subject and ADR-0026 total attribution addendum. Exact Q2-RI validation and atomic `result.recorded`. Bounded RuntimeEvent non-emission; Block 5 Result Event disabled. |
+| A-35 | ADW-05/WP28 | Р-91 option a, [D-26](../docs/planning/DEFERRED_ARCHITECTURE_INITIATIVES.md#d-26--w3-result-recovery-after-a-completed-session). Recovery is deferred. |
+
+P remains unselected, the WP graph is unchanged, and product-runtime WP26 and Gate D remain open. No validation, Decision, Event, real provider, credentials, endpoint or reconciliation is admitted.
+
 ### Amendment approval records A-26–A-30 and synthetic conclusion (packets AI and AJ)
 
 Owner records `BIZZI-OWNER-PACKET-AI-R69-R79-2026-12-02` (Q-259 verified, receipt SHA-256 `1936be3651e6dfdc2f6d51898641dd48ddcef0540f7652d8dabf62633b754cbb`) and `BIZZI-OWNER-PACKET-AJ-R80-R84-2026-12-02` (Q-270 verified, receipt SHA-256 `fa6e608039565fc632c10f63bb3e3e1ba48fda07df2a98aa8354a2e52b0c9b43`). Controlling slice 2a scope rev3 SHA-256 `6038859dcc040a676dce26e6ddf373404d8cc80ae912ff256de97140062a0bcd` as amended by exact T11-a delta rev4 SHA-256 `25ebfaa07cf9dc735e961d9e6d1bd3e35271c8b5c7126ca41ed3a9a1875114f2`. Р-80 supersedes Р-78, and Р-84 reaffirms Р-79 for the amended scope. Q-267 approved the delta.

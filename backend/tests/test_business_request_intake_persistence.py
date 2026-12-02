@@ -392,7 +392,7 @@ def migrate_request_content(connection, *, upgrade):
     from tests.slice1_migration import migrate_slice1
 
     heads = MigrationContext.configure(connection).get_current_heads()
-    if not upgrade and heads in (("wp25_01",), ("wp27_01",)):
+    if not upgrade and heads in (("wp25_01",), ("wp27_01",), ("wp28_01",)):
         migrate_slice1(connection)
     backend = Path(__file__).resolve().parents[1]
     script = ScriptDirectory.from_config(Config(str(backend / "alembic.ini")))
@@ -447,7 +447,7 @@ def test_populated_content_refuses_downgrade_before_ddl(intake_client, identity_
     with pytest.raises(DBAPIError, match="WP23 downgrade would discard request content"):
         with connection.begin_nested():
             migrate_request_content(connection, upgrade=False)
-    assert MigrationContext.configure(connection).get_current_heads() == ("wp27_01",)
+    assert MigrationContext.configure(connection).get_current_heads() == ("wp28_01",)
     assert read_objects(connection) == before
 
 

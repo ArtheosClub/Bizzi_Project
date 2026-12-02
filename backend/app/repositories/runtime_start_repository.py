@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.actor_context import ActorContext
 from app.core.preproduction_guard import require_session
 from app.models.context_package import ContextPackage
+from app.models.result import Result
 from app.models.runtime_session import RuntimeSession
 from app.models.runtime_start import RuntimeStartIdempotency, RuntimeStartTransition
 from app.models.user import User
@@ -63,7 +64,7 @@ def find_fact(session: Session, actor: ActorContext, key: str) -> RuntimeStartId
 
 def read_reply(
     session: Session, workspace_id: UUID, session_id: UUID, task_id: UUID
-) -> tuple[UUID, str, str | None, UUID | None] | None:
+) -> tuple[UUID, str, str | None, UUID | None, UUID | None] | None:
     require_session(session)
     row = session.execute(
         select(
@@ -71,10 +72,19 @@ def read_reply(
             RuntimeSession.phase,
             RuntimeSession.disposition,
             RuntimeStartTransition.dispatch_invocation_id,
+            Result.id,
         )
         .select_from(RuntimeSession)
         .join(RuntimeStartTransition, RuntimeStartTransition.session_id == RuntimeSession.id)
         .join(ContextPackage, ContextPackage.id == RuntimeStartTransition.package_id)
+        .outerjoin(
+            Result,
+            (Result.workspace_id == RuntimeSession.workspace_id)
+            & (Result.source_session_id == RuntimeSession.id)
+            & (Result.task_id == RuntimeSession.task_id)
+            & (RuntimeSession.phase == "concluded")
+            & (RuntimeSession.disposition == "completed"),
+        )
         .where(
             RuntimeSession.id == session_id,
             RuntimeSession.workspace_id == workspace_id,
@@ -84,7 +94,9 @@ def read_reply(
             ContextPackage.task_id == task_id,
         )
     ).one_or_none()
-    return (row[0], row[1], row[2], row[3]) if row is not None and row[1] is not None else None
+    return (
+        (row[0], row[1], row[2], row[3], row[4]) if row is not None and row[1] is not None else None
+    )
 
 
 def has_running(session: Session, workspace_id: UUID, task_id: UUID) -> bool:

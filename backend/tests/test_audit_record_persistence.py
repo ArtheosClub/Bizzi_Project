@@ -1053,10 +1053,10 @@ def test_a18_rejects_multiple_subject_paths(session, workspace, first, second):
 
 
 def test_runtime_start_uses_only_the_approved_audit_actions(session):
-    from app.models import ContextPackage
+    from app.models import ContextPackage, Result
     from app.services.audit_actions import CONTEXT_PACKAGE_CREATED, RUNTIME_SESSION_STARTED
     assert set(SUBJECT_COLUMNS) == set(ALLOWED_ACTIONS_BY_SUBJECT_TYPE) == {
-        EnterpriseObject, Task, AgentDefinition, ContextPackage, RuntimeSession,
+        EnterpriseObject, Task, AgentDefinition, ContextPackage, RuntimeSession, Result,
     }
     assert ALLOWED_ACTIONS_BY_SUBJECT_TYPE[AgentDefinition] == {AGENT_DEFINITION_CREATED}
     assert ALLOWED_ACTIONS_BY_SUBJECT_TYPE[ContextPackage] == {CONTEXT_PACKAGE_CREATED}
