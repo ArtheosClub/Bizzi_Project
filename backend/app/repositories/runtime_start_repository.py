@@ -63,10 +63,15 @@ def find_fact(session: Session, actor: ActorContext, key: str) -> RuntimeStartId
 
 def read_reply(
     session: Session, workspace_id: UUID, session_id: UUID, task_id: UUID
-) -> tuple[UUID, str] | None:
+) -> tuple[UUID, str, str | None, UUID | None] | None:
     require_session(session)
     row = session.execute(
-        select(ContextPackage.id, RuntimeSession.phase)
+        select(
+            ContextPackage.id,
+            RuntimeSession.phase,
+            RuntimeSession.disposition,
+            RuntimeStartTransition.dispatch_invocation_id,
+        )
         .select_from(RuntimeSession)
         .join(RuntimeStartTransition, RuntimeStartTransition.session_id == RuntimeSession.id)
         .join(ContextPackage, ContextPackage.id == RuntimeStartTransition.package_id)
@@ -79,7 +84,7 @@ def read_reply(
             ContextPackage.task_id == task_id,
         )
     ).one_or_none()
-    return (row[0], row[1]) if row is not None and row[1] is not None else None
+    return (row[0], row[1], row[2], row[3]) if row is not None and row[1] is not None else None
 
 
 def has_running(session: Session, workspace_id: UUID, task_id: UUID) -> bool:

@@ -67,3 +67,6 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0022](0022-bounded-synthetic-wp23-content-and-r9.md) | Store durable request content and the exact R9 link in the bounded synthetic WP23 intake (P4-A20) | Accepted |
 | [0023](0023-synthetic-no-call-catalog-and-e1.md) | Bounded synthetic no-call catalog, ADR-0004 exception and E1 pin | Accepted |
 | [0024](0024-context-package-audit-subject.md) | ContextPackage audit subject and first-writer obligations | Accepted |
+| [0023 addendum](0023-addendum-executable-synthetic-e1.md) | Executable synthetic E1 and its start binding | Accepted |
+| [0025](0025-bounded-runtime-alpha-and-exact-grants.md) | Bounded runtime α and exact-operation grants | Accepted |
+| [0026](0026-runtime-conclusion-audit-service-attribution.md) | RuntimeSession conclusion audit service attribution | Accepted |

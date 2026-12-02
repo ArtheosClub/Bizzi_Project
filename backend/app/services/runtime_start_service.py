@@ -2,7 +2,7 @@
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from hashlib import sha256
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.actor_context import ActorContext
 from app.core.authentication import TokenVerifier
+from app.core.authorization import AuthorizationService
 from app.core.errors import AccessDeniedError
 from app.core.preproduction_guard import (
     POLICY_KEY,
@@ -21,6 +22,7 @@ from app.core.preproduction_guard import (
     require_business_policy,
     require_engine,
 )
+from app.models.context_package import CONTEXT_FORMAT
 from app.models.runtime_session import RuntimeSession
 from app.models.runtime_start import (
     START_CONTRACT,
@@ -38,10 +40,18 @@ from app.services.context_assembly import assemble
 from app.services.context_package_service import create_package
 from app.services.context_source_reader import ContextSource, read_exact_source
 from app.services.identity_service import IdentityService
+from app.services.runtime_contracts import (
+    Selector,
+    default_projection,
+    digest,
+    is_executable,
+    project,
+)
 
 log = logging.getLogger(__name__)
 OWNER_BASIS = "q07_workspace_owner"
 START_OPERATION = "runtime_session.start"
+EXECUTABLE_START_CONTRACT = "runtime_session.start/v2"
 
 
 class StartStatus(StrEnum):
@@ -61,6 +71,9 @@ class StartReply:
     package_id: UUID | None = None
     session_phase: str | None = None
     package_state: str | None = None
+    disposition: str | None = None
+    dispatch_invocation_id: UUID | None = None
+    _workspace_id: UUID | None = field(default=None, repr=False, compare=False)
 
 
 def _check_owner(session: Session, actor: ActorContext) -> None:
@@ -96,19 +109,28 @@ def _lookup(session: Session, actor: ActorContext, key: str, task_id: UUID) -> S
         or fact.membership_id != actor.membership_id
         or fact.authority_basis != OWNER_BASIS
         or fact.operation != START_OPERATION
-        or fact.effect_version != START_CONTRACT
+        or fact.effect_version not in (START_CONTRACT, EXECUTABLE_START_CONTRACT)
         or fact.material_evidence != {}
     ):
         return StartReply(StartStatus.CONFLICT)
     _check_owner(session, actor)  # S4d, replay read only
+    AuthorizationService().assert_runtime_start_replay(
+        actor, workspace_id=fact.workspace_id, requester_id=fact.requester_id
+    )
     reply = start.read_reply(session, actor.workspace_id, fact.session_id, task_id)
     if reply is None:
         raise AccessDeniedError()
-    return StartReply(StartStatus.REPLAY, fact.session_id, reply[0], reply[1], "frozen")
+    return StartReply(
+        StartStatus.REPLAY, fact.session_id, reply[0], reply[1], "frozen", reply[2], reply[3]
+    )
 
 
 def _fresh_start(
-    session: Session, actor: ActorContext, task_id: UUID, request_key: str
+    session: Session,
+    actor: ActorContext,
+    task_id: UUID,
+    request_key: str,
+    invocation_id: UUID | None,
 ) -> StartReply:
     workspace = actor.workspace_id
     if not lock_for_runtime_configuration(session, workspace):
@@ -137,20 +159,42 @@ def _fresh_start(
     ):
         return StartReply(StartStatus.REFUSED)
     _check_mutation_admissions(session, actor)
-    return _write_start(session, actor, selected[0], model, source, content, present, request_key)
+    return _write_start(
+        session, actor, selected[0], model, source, content, present, request_key, invocation_id
+    )
 
 
 def _write_start(
     session: Session,
     actor: ActorContext,
     agent_id: UUID,
-    model: tuple[str, str, str],
+    model: Selector,
     source: ContextSource,
     content: dict[str, object],
     present: tuple[str, ...],
     request_key: str,
+    invocation_id: UUID | None,
 ) -> StartReply:
     workspace = actor.workspace_id
+    kind, provider_key, model_key, release = model
+    pin: dict[str, object] = {
+        "agent_definition_id": str(agent_id),
+        "provider_kind": kind,
+        "provider_key": provider_key,
+        "model_key": model_key,
+        "model_release": release,
+        "configuration": {},
+    }
+    definition = default_projection()
+    try:
+        project(definition, CONTEXT_FORMAT, content, pin)
+        definition_digest = digest(definition)
+    except ValueError:
+        return StartReply(StartStatus.REFUSED)
+    eligible = is_executable(pin)
+    if eligible and invocation_id is None:
+        return StartReply(StartStatus.REFUSED)
+    binding = invocation_id if eligible else None
     package_id = create_package(session, actor, source, content, present)
     runtime = RuntimeSession(
         workspace_id=workspace,
@@ -160,7 +204,6 @@ def _write_start(
         state_version=1,
     )
     start.add(session, runtime)
-    provider_key, model_key, release = model
     start.add(
         session,
         RuntimeStartTransition(
@@ -174,20 +217,20 @@ def _write_start(
             requester_id=actor.actor_id,
             effective_actor_id=actor.actor_id,
             state_version=1,
-            e1_pin={
-                "agent_definition_id": str(agent_id),
-                "provider_key": provider_key,
-                "model_key": model_key,
-                "model_release": release,
-                "configuration": {},
-            },
+            e1_pin=pin,
+            projection_definition=definition,
+            projection_sha256=definition_digest,
+            dispatch_invocation_id=binding,
         ),
     )
+    audit_content = {"package_id": [None, str(package_id)], "phase": [None, runtime.phase]}
+    if binding is not None:
+        audit_content["dispatch_invocation_id"] = [None, str(binding)]
     AuditService.record(
         session,
         subject=runtime,
         action=RUNTIME_SESSION_STARTED,
-        content={"package_id": [None, str(package_id)], "phase": [None, runtime.phase]},
+        content=audit_content,
         expected_workspace_id=workspace,
         actor_context=actor,
     )
@@ -202,14 +245,22 @@ def _write_start(
             request_key=request_key,
             task_id=source.task_id,
             operation=START_OPERATION,
-            effect_version=START_CONTRACT,
+            effect_version=EXECUTABLE_START_CONTRACT,
             created_at=now,
             expires_at=now + timedelta(hours=24),
             material_evidence={},
             session_id=runtime.id,
         ),
     )
-    return StartReply(StartStatus.STARTED, runtime.id, package_id, "running", "frozen")
+    return StartReply(
+        StartStatus.STARTED,
+        runtime.id,
+        package_id,
+        "running",
+        "frozen",
+        dispatch_invocation_id=binding,
+        _workspace_id=workspace,
+    )
 
 
 def _lookup_only(session: Session, actor: ActorContext, key: str, task_id: UUID) -> StartReply:
@@ -218,14 +269,18 @@ def _lookup_only(session: Session, actor: ActorContext, key: str, task_id: UUID)
 
 
 def _execute(
-    sessions: sessionmaker[Session], actor: ActorContext, task_id: UUID, request_key: str
+    sessions: sessionmaker[Session],
+    actor: ActorContext,
+    task_id: UUID,
+    request_key: str,
+    invocation_id: UUID | None,
 ) -> StartReply:
     lock_key = _key(actor, request_key)
     waiting = False
     try:
         with sessions.begin() as session:
             if start.try_key(session, lock_key):
-                return _fresh_start(session, actor, task_id, request_key)
+                return _fresh_start(session, actor, task_id, request_key, invocation_id)
             waiting = True
             start.wait_key(session, lock_key)
             waiting = False
@@ -246,7 +301,7 @@ def _execute(
             return StartReply(StartStatus.PENDING)
 
 
-def start_attempt(
+def _start_attempt(
     engine: Engine,
     policy: ExecutionPolicy,
     verifier: TokenVerifier,
@@ -255,6 +310,7 @@ def start_attempt(
     request_id: str,
     task_id: UUID,
     request_key: str,
+    invocation_id: UUID | None,
 ) -> StartReply:
     policy = require_business_policy(policy)
     require_engine(engine, policy)
@@ -268,8 +324,32 @@ def start_attempt(
             _check_mutation_admissions(session, actor)
         if not request_key or len(request_key) > 256 or "\0" in request_key:
             return StartReply(StartStatus.REFUSED)
-        return _execute(sessions, actor, task_id, request_key)
+        return _execute(sessions, actor, task_id, request_key, invocation_id)
     except AccessDeniedError:
         # Keep the refusal signal uniform, with no Task, key, content or scope details.
         log.warning("Synthetic runtime start denied")
         raise
+
+
+def start_attempt(
+    engine: Engine,
+    policy: ExecutionPolicy,
+    verifier: TokenVerifier,
+    *,
+    token: str | None,
+    request_id: str,
+    task_id: UUID,
+    request_key: str,
+) -> StartReply:
+    """Existing no-call entry. It never issues dispatch authority."""
+    reply = _start_attempt(
+        engine,
+        policy,
+        verifier,
+        token=token,
+        request_id=request_id,
+        task_id=task_id,
+        request_key=request_key,
+        invocation_id=None,
+    )
+    return replace(reply, _workspace_id=None)

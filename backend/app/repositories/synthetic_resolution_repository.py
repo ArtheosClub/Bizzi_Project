@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.preproduction_guard import require_session
 from app.models.synthetic_catalog import (
+    SYNTHETIC_DETERMINISTIC,
     SYNTHETIC_NO_CALL,
     AgentConfiguration,
     Model,
@@ -15,7 +16,9 @@ from app.models.synthetic_catalog import (
 )
 
 
-def resolve(session: Session, workspace_id: UUID, agent_id: UUID) -> tuple[str, str, str] | None:
+def resolve(
+    session: Session, workspace_id: UUID, agent_id: UUID
+) -> tuple[str, str, str, str] | None:
     require_session(session)
     config_ids = session.scalars(
         select(AgentConfiguration.id)
@@ -29,7 +32,7 @@ def resolve(session: Session, workspace_id: UUID, agent_id: UUID) -> tuple[str, 
     if len(config_ids) != 1:
         return None
     rows = session.execute(
-        select(Provider.key, Model.key, Model.release)
+        select(Provider.kind, Provider.key, Model.key, Model.release)
         .select_from(AgentConfiguration)
         .join(Model, Model.id == AgentConfiguration.model_id)
         .join(Provider, Provider.id == Model.provider_id)
@@ -43,12 +46,12 @@ def resolve(session: Session, workspace_id: UUID, agent_id: UUID) -> tuple[str, 
             WorkspaceProviderConfiguration.workspace_id == workspace_id,
             WorkspaceProviderConfiguration.enabled.is_(True),
             WorkspaceProviderConfiguration.credentials_reference.is_(None),
-            Provider.kind == SYNTHETIC_NO_CALL,
+            Provider.kind.in_((SYNTHETIC_NO_CALL, SYNTHETIC_DETERMINISTIC)),
         )
         .limit(2)
         .with_for_update(read=True, of=(Model, Provider, WorkspaceProviderConfiguration))
     ).all()
     if len(rows) != 1:
         return None
-    provider, model, release = rows[0]
-    return (provider, model, release) if all((provider, model, release)) else None
+    kind, provider, model, release = rows[0]
+    return (kind, provider, model, release) if all((kind, provider, model, release)) else None

@@ -1,6 +1,7 @@
 # C3 — current bounded synthetic backend components
 
-Baseline before P1: 3981b0adcee569f3ba7a772938af0daa05dd07c4.\nThis view includes the A-21–A-25 synthetic P1 candidate.
+Baseline before slice 2a: 143fa111d335fc0c5119abd80aaba86b252916bd.
+This view includes the A-26–A-30 synthetic slice 2a candidate.
 This document describes implementation structure, not production exposure,
 completion of entire WPs, full D07 compliance or non-authority certification.
 A-13 is NOT APPROVED; its erroneous approval was corrected with external audit
@@ -30,7 +31,7 @@ flowchart TB
     task["TaskService / create; bounded A-20 R9"]
     er["enterprise_object_repository"]
     tr["task_repository / add only"]
-    audit["AuditService / ordinary actor path"]
+    audit["AuditService / human and typed conclusion attribution"]
     bootstrap["Bootstrap service / own new User, Workspace, Membership"]
     baudit["AuditService / separate bootstrap operation"]
     db["guarded SQLAlchemy Session / PostgreSQL"]
@@ -38,10 +39,24 @@ flowchart TB
     start["runtime_start_service / P1 transaction owner"]
     reader["S4c exact Task and R9 reader"]
     assembly["WP25 context assembly / closed allowlist"]
-    resolver["B4-1 Workspace-gated no-call resolver"]
+    resolver["B4-1 Workspace-gated synthetic resolver"]
     pkg["WP20 create-only ContextPackage writer"]
     rr["A-24 persistence / session, transition and idempotency"]
+    run["start_and_execute / confirmed start then one-use continuation"]
+    projection["WP26 canonical projection and hand-off conversion"]
+    response["Pure synthetic responder"]
+    writer["WP21 conclusion / guarded version and α audit"]
+    conclusionRepo["Scoped conclusion repository"]
+    tests --> run
     tests --> start
+    run --> start
+    run --> authorization
+    run --> projection
+    run --> response
+    run --> writer
+    writer --> conclusionRepo
+    writer --> audit
+    conclusionRepo --> db
     start --> identity
     start --> wr
     start --> reader
@@ -99,7 +114,8 @@ flowchart TB
 | Business request | Bounded content, EO+Task create with exact R9, Task ID response | One endpoint transaction under ADR-0017 and P4-A20. |
 | Audit | ActorContext ordinary record and separate bootstrap record set | Bootstrap actions rejected by ordinary path; caller transaction |
 | AgentDefinition | WP24 exact-one active selection and A-19 test-only creation | Shared Workspace mutex, revalidate at commit |
-| P1 start | Internal synthetic service, one transaction and scoped replay | No endpoint, provider call or execution |
+| P1 start | Internal synthetic service, one transaction and scoped replay | Executable fixtures bind the confirmed invocation |
+| Runtime continuation | One-use synthetic dispatch and audited WP21 conclusion | Test-only, no endpoint or provider call |
 | ContextPackage | Exact-source assembly, audited create-only package | No independent writer or package content on replay |
 | E1 resolution | One synthetic catalog/configuration path | Workspace-gated; global identities under ADR-0023 |
 | RuntimeEvent | A-17 Task Event on intake; disabled for P1 start and package | Explicit A-22/A-24 no-emission dispositions |
@@ -126,7 +142,7 @@ CI inventory and exactly one local-only lock file form a recursive partition.
 Every exact-head formal local gate and applicable exact-head CI remain required.
 The latest positive lock evidence is prior-byte WORKTREE_VALIDATION, not a gate
 for current HEAD. No completed CI/compose/production gate claimed here.
-History UNKNOWNs and deferred execution, conclusion and non-P1 runtime behavior; expiry
+History UNKNOWNs and deferred real execution, reconciliation and non-P1 runtime behavior; expiry
 before first real user/authoritative use remain. See ADR-0016, ADR-0017 and plan A-14.
 
 ## Historical correction trail
@@ -154,3 +170,5 @@ Current import-matrix authority: external adopted record-5 amendment 3 source
 SHA-256 `0e04a7ac047aca46f88084520b947daffb47c2b26ea7838827d962524ac6ec29`. This source, not A-13, admits the intake consumer.
 
 - [ADR-0023 synthetic E1 catalog](../adr/0023-synthetic-no-call-catalog-and-e1.md) and [ADR-0024 package audit](../adr/0024-context-package-audit-subject.md). Owner record `BIZZI-OWNER-PACKET-AF-R57-R65-2026-12-02`; receipt `workflow_BIZZI/2026-10_adw02/mvp_revision_2_owner_records_audit_2026-10-04/queue_owner_packet_af_slice1_p1_start_2026-12-02_RECORDING.json`, SHA-256 `75c500753bbe1c72157e562e0e95c5321ca3f999e774c50ca835d31e64a89e03`. Exact approved scope rev6 SHA-256 `bea813825e97793d98e659cf500ef6ea52f1feac47f3e28c545e0948ef3a65ef`; Q-235 APPROVE.
+
+- Slice 2a: [ADR-0023 addendum](../adr/0023-addendum-executable-synthetic-e1.md), [ADR-0025](../adr/0025-bounded-runtime-alpha-and-exact-grants.md), [ADR-0026](../adr/0026-runtime-conclusion-audit-service-attribution.md) and the AI/AJ approval records in the [WP plan](../../50_IMPLEMENTATION/MVP_WORK_PACKAGE_PLAN.md).

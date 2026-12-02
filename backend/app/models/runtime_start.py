@@ -30,6 +30,11 @@ class RuntimeStartTransition(Base):
     effective_actor_id: Mapped[UUID] = mapped_column()
     state_version: Mapped[int] = mapped_column(Integer)
     e1_pin: Mapped[dict[str, object]] = mapped_column(JSONB)
+    projection_definition: Mapped[dict[str, object] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
+    projection_sha256: Mapped[str | None] = mapped_column(String(64))
+    dispatch_invocation_id: Mapped[UUID | None] = mapped_column()
 
 
 class RuntimeStartIdempotency(Base):

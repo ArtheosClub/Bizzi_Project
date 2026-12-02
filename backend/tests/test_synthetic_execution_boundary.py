@@ -420,10 +420,10 @@ CORPUS_SHA256 = {
         '9a41afdce7619116391450c070f9f552a2ff08d2990674af8cdff1121f324554'
     ),
     'backend/app/services/audit_actions.py': (
-        '4cfcf4591dcb6d4a27c4d3fedcb53b3484878df51d67902bd1f654397eb40f80'
+        '90c800709e4aa9150f9ded2a14d579a79784bec49e8b440881ba35903645e49a'
     ),
     'backend/app/services/audit_service.py': (
-        '366510ba3bcb9e47e40a686e6a181d76644b94a85b36dcb4788f64363c396cd3'
+        'd221567503ce1d3c21c93735da71805d998a4d66e4362548a19f5a083b389178'
     ),
     'backend/app/services/bootstrap_service.py': (
         'fcb2aa57ab322e3cc6f23accbedd7da6585f4ff66676a1764fbe4315b02acfb4'
@@ -450,10 +450,10 @@ CORPUS_SHA256 = {
         'ff9a8560ad9d281ef4921128e205cd2611a9c23eac54d60d531f43935c1118dc'
     ),
     'backend/app/repositories/runtime_start_repository.py': (
-        '716c2b5a84a15e693f884ccef9be525653a5bb39c8c647c69df4026af33e1838'
+        '94e034a223d38f8f28957695ee7800280a58bbe99199d2a08ad36dec5dcecfb4'
     ),
     'backend/app/repositories/synthetic_resolution_repository.py': (
-        'bd4807608592fb8bf949164cf06870f32c600114986ae0f299aa8239f0aad391'
+        '8a5dc953849d6f96fd7a2a26af51cc83c4667465df6385dfa51791437eda5d6a'
     ),
     'backend/app/services/context_assembly.py': (
         '6deae9a52ad3a4ab9eda8bd5a9a041ea0355cb5c7952f667fa41086c60b06ebe'
@@ -465,7 +465,16 @@ CORPUS_SHA256 = {
         '66c926da41058a52a43d3648023b47a4fe7926caef56ed9ed59306094e34e601'
     ),
     'backend/app/services/runtime_start_service.py': (
-        '6d5668426b5039f7dcf3fa13791ca95851ce665af53a345ec799d3e6eb45b614'
+        '843bcd09490579092d2db9416d77ffefaff7009ad54c07ad1b4ad45378208134'
+    ),
+    'backend/app/repositories/runtime_conclusion_repository.py': (
+        '1c4082cdc5e375daab6f1407ea313a4e0bb037525eb9fc330463067c3f6573d5'
+    ),
+    'backend/app/services/runtime_contracts.py': (
+        '4ca4e6acde15946b31fa34fc1dec7abeb2f1199db6f564ef8ed36de88cb33a8f'
+    ),
+    'backend/app/services/runtime_execution_service.py': (
+        '582a2382ed84a9cdbc455000bc0492fa3f1e61532a07c21026d51c19a6996955'
     ),
 }
 DELEGATED_CALLERS = {

@@ -213,6 +213,7 @@ def test_atomic_start_package_provenance_pin_and_replay(scenario, monkeypatch):
         assert transition.package_id == reply.package_id
         assert transition.e1_pin == {
             "agent_definition_id": str(fixture.definition_id),
+            "provider_kind": "synthetic_no_call",
             "provider_key": "synthetic-provider",
             "model_key": "synthetic-model",
             "model_release": "1",
@@ -318,7 +319,7 @@ def test_new_attempt_after_synthetic_failed_fixture(scenario):
         db.execute(
             update(RuntimeSession)
             .where(RuntimeSession.id == earlier.session_id)
-            .values(phase="concluded", state_version=2)
+            .values(phase="concluded", state_version=2, disposition="failed")
         )
     next_attempt = invoke(scenario, "second-attempt")
     assert next_attempt.status == StartStatus.STARTED
