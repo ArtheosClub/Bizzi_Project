@@ -157,6 +157,30 @@ MVP: none; a session executes under an AgentDefinition (R12). **Reopen when:** t
 
 MVP pins effective configuration in the session start record (E1). **Reopen when:** a consumer needs configuration version history independent of sessions; requires a retention design (ADW-05 + ADW-08). Owner decision Р-40 (`BIZZI-OWNER-PACKET-V-R40-2026-11-30`), 2026-11-30. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ADW05_BLOCK4_RESOLUTION_CONFIGURATION_TOOLS_CONTEXT_2026-11-30_rev2.md`, SHA-256 `08fe498c04fbe09e9769a8b36978492066cfe12200f6cc998bcc4324f983a762`. Recording receipt SHA-256 `4c3a24652d708c9cb22ea60af3adf316642fab507aeb61d271eada00e2a99330`.
 
+## D-20 — Separate ContextPackage creation before start (ADW-06 P2)
+
+MVP creates the package together with the session start (P1); no committed unbound package exists. **Reopen when:** a consumer must see or approve the input before start. Brings unbound-package accounting and retention (ADW-06 + ADW-03). Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
+
+## D-21 — Service-performed context assembly (ADW-06 P3)
+
+MVP: the human Workspace owner performs read, package creation and start; α and agents take no part. **Reopen when:** a stated need for service-performed assembly (β agents, orchestration), with its own identity, policy, reader and writer admissions, unbound-package accounting and retention decision (ADW-06 + ADW-02/03 + WP17, B3-6). Automatic or non-human start additionally needs ADW-05 to reopen its human-only start rule. Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
+
+## D-22 — Memory and knowledge as context (ADW-06 Stage 2)
+
+MVP context copies only the closed allowlist: Task identity and phase from the exact trusted Task, and the request fields and source-object identity/type from its one admitted R9 `business_request`; a package is not Enterprise Memory. **Reopen when:** a recorded consumer need, with its own ACR. Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
+
+## D-23 — External or connector context sources
+
+**Reopen when:** a demonstrated consumer, with separate source, read and isolation admission (ADW-06 + ADW-03 + the owning integration scope). Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
+
+## D-24 — Several sources per Task
+
+Canonical R9 allows 0..N, but the single nullable FK and the MVP exact-source contract remain. **Reopen when:** a concrete consumer and a reviewed representation and assembly scope (ADW-06 + WP15/WP25); any canonical change is Class A. Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
+
+## D-25 — Exact envelope or provider payload as evidence
+
+MVP claims reconstruction of the exact input; the envelope is reproducible only with a pinned projection definition; delivery and receipt are observed facts. **Reopen when:** an audit or regulatory need to show the exact provider payload (WP27 + ADW-07). Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
+
 ---
 
 ## Explicitly not doing

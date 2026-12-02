@@ -164,6 +164,8 @@ This rules out relying on provider-side chat history or in-process memory
 as the system of record — the durable Bizzi objects (task, context
 snapshot, decision, audit record) are.
 
+For the MVP agent path, ADW-06 Stage 1 defines the context snapshot as an immutable ContextPackage held by value, bound by exactly one session start and created together with it (P1); a replacement attempt gets a new package. See `00_ARCHITECTURE/06_KNOWLEDGE/KNOWLEDGE_AND_MEMORY.md`. Semantics only; implementation remains separately admitted. Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
+
 ### 5.3 Provider-neutral context and result envelopes
 
 No provider-specific conversation format becomes the canonical enterprise

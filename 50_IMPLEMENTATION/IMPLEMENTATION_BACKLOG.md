@@ -806,6 +806,8 @@ no approved source. This amendment blocks implementation because the
 authoritative source is missing — not because ADW-06 has been
 established as that source.
 
+ADW-06 Stage 1 is published and is the governing semantic source this entry waited for: ContextPackage is a standalone, immutable, create-only, Workspace-scoped aggregate (C1-1 O2, final per C3-6), with the closed allowlist of Р-50 and creation together with the session start (Р-53, P1). This clears a semantic prerequisite only: **A-06 stays in force** and WP20 stays 🔴 until a separately approved WP20 amendment. Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
+
 ## WP21 — RuntimeSession Model 🟡
 
 **A-16 foundation only.** Approved by the Project Owner under Р-21, record
@@ -865,6 +867,8 @@ retain their current readiness.
 ```
 
 ADW-05 Stage 1 decides the session lifecycle (`running` → `concluded`; disposition `completed`/`failed`), significant transition records, version guard, replay and reconciliation rules, retries as new sessions, exactly one Task on the MVP path, and the pinned effective configuration (chapter §§4, 7). This note admits nothing: see the cumulative admission gates in `00_ARCHITECTURE/05_RUNTIME/AGENT_RUNTIME.md` §5 (table) and §6 (B3-6). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
+
+ADW-06 Stage 1 (Р-53): the start record carries the bound ContextPackage identifier with the E1 pin; package creation and start commit atomically in one human-performed request (P1), with same-key arbitration before fresh work and final validation at the commit boundary. The start writer needs its own WP21 amendment (P-A18 obligations, admitted RuntimeSession action, B1-6 transition record, RuntimeEvent disposition). Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
 
 ## WP22 — API Error and Response Standard 🟢
 
@@ -940,6 +944,8 @@ ADW-05 Stage 1: exactly one `active` AgentDefinition, selected at the start of a
 - **Owner**: Engineering, after WP24 clears.
 
 ADW-05 Stage 1: an attempt consumes context only as an immutable input from durable sources supplied before start (chapter §8, B4-7). WP25 stays blocked through WP20 (A-06); this note authorizes no context relationship. Owner decision Р-40 (`BIZZI-OWNER-PACKET-V-R40-2026-11-30`), 2026-11-30. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ADW05_BLOCK4_RESOLUTION_CONFIGURATION_TOOLS_CONTEXT_2026-11-30_rev2.md`, SHA-256 `08fe498c04fbe09e9769a8b36978492066cfe12200f6cc998bcc4324f983a762`. Recording receipt SHA-256 `4c3a24652d708c9cb22ea60af3adf316642fab507aeb61d271eada00e2a99330`.
+
+ADW-06 Stage 1: assembly reads the exact Task and its one admitted R9 `business_request` under the approved contract, copies only the closed allowlist as original values with provenance, and runs inside the human-performed start request (P1); a refusal writes no context row, mutation audit or domain Event, while required refusal and security signals are preserved. WP25 stays blocked through WP20 (A-06) and needs its own scope, the exact-source read admission and the implemented reader (Block 2 §4 inv. 7). Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
 
 ## WP26 — LLM Provider Adapter 🔴
 
