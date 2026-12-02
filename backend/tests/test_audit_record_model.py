@@ -70,6 +70,9 @@ def test_audit_record_has_exactly_the_approved_columns() -> None:
         "created_at",
         "actor_id",
         "membership_id",
+        "service_principal",
+        "service_origin",
+        "authority_basis",
     }
 
 
@@ -155,8 +158,13 @@ def test_exactly_one_subject_reference_check_constraint_exists() -> None:
     ck_audit_records_exactly_one_subject_reference.
     """
     checks = [c for c in AuditRecord.__table__.constraints if isinstance(c, CheckConstraint)]
-    assert len(checks) == 1
-    assert str(checks[0].sqltext) == EXACTLY_ONE_SUBJECT_REFERENCE
+    by_name = {c.name: c for c in checks}
+    assert set(by_name) == {
+        "ck_audit_records_exactly_one_subject_reference", "ck_audit_records_service_attribution",
+    }
+    assert str(by_name["ck_audit_records_exactly_one_subject_reference"].sqltext) == (
+        EXACTLY_ONE_SUBJECT_REFERENCE
+    )
     assert EXACTLY_ONE_SUBJECT_REFERENCE.count(" IS NOT NULL") == len(SUBJECT_COLUMNS)
     for name in SUBJECT_COLUMNS:
         assert f"{name} IS NOT NULL" in EXACTLY_ONE_SUBJECT_REFERENCE
@@ -172,7 +180,9 @@ def test_constraints_use_the_naming_convention() -> None:
     assert workspace_fks[0].constraint.name == "fk_audit_records_workspace_id_workspaces"
 
     checks = [c for c in table.constraints if isinstance(c, CheckConstraint)]
-    assert checks[0].name == "ck_audit_records_exactly_one_subject_reference"
+    assert {c.name for c in checks} == {
+        "ck_audit_records_exactly_one_subject_reference", "ck_audit_records_service_attribution",
+    }
 
 
 def test_migration_is_wired_into_the_revision_chain() -> None:

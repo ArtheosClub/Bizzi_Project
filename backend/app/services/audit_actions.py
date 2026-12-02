@@ -38,6 +38,7 @@ TASK_UPDATED = "task.updated"
 AGENT_DEFINITION_CREATED = "agent_definition.created"
 CONTEXT_PACKAGE_CREATED = "context_package.created"
 RUNTIME_SESSION_STARTED = "runtime_session.started"
+RUNTIME_SESSION_CONCLUDED = "runtime_session.concluded"
 
 #: The bounded service-admissibility surface: which actions may be recorded
 #: against which subject type. A-11 grants the authorization; this table only

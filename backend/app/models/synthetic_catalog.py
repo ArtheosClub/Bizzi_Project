@@ -8,11 +8,16 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 SYNTHETIC_NO_CALL = "synthetic_no_call"
+SYNTHETIC_DETERMINISTIC = "synthetic_deterministic"
 
 
 class Provider(Base):
     __tablename__ = "providers"
-    __table_args__ = (CheckConstraint("kind = 'synthetic_no_call'", name="no_call"),)
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('synthetic_no_call', 'synthetic_deterministic')", name="synthetic_kind"
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     key: Mapped[str] = mapped_column(String(128), unique=True)

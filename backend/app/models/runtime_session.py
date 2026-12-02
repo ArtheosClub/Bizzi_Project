@@ -9,10 +9,17 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
+VALID_DISPOSITION = (
+    "(disposition IS NULL AND phase IS DISTINCT FROM 'concluded') OR "
+    "(phase IS NOT NULL AND phase = 'concluded' AND disposition IS NOT NULL "
+    "AND disposition IN ('completed', 'failed'))"
+)
+
 
 class RuntimeSession(Base):
     __tablename__ = "runtime_sessions"
     __table_args__ = (
+        CheckConstraint(VALID_DISPOSITION, name="valid_disposition"),
         CheckConstraint(
             "(phase IS NULL AND state_version IS NULL) OR "
             "(phase IS NOT NULL AND phase IN ('running', 'concluded') "
@@ -28,7 +35,6 @@ class RuntimeSession(Base):
         ),
     )
 
-
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id"), nullable=False, index=True
@@ -43,3 +49,4 @@ class RuntimeSession(Base):
 
     phase: Mapped[str | None] = mapped_column(String(16))
     state_version: Mapped[int | None] = mapped_column(Integer)
+    disposition: Mapped[str | None] = mapped_column(String(16))

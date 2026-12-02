@@ -20,6 +20,11 @@ from app.models.audit_record import AuditRecord
 from app.models.context_package import ContextPackage
 from app.models.enterprise_object import EnterpriseObject
 from app.models.event import Event
+from app.models.runtime_conclusion import (
+    RuntimeConclusionIdempotency,
+    RuntimeConclusionTransition,
+    RuntimeOutputHandoff,
+)
 from app.models.runtime_session import RuntimeSession
 from app.models.runtime_start import RuntimeStartIdempotency, RuntimeStartTransition
 from app.models.synthetic_catalog import (
@@ -43,6 +48,9 @@ __all__ = [
     "AuditRecord",
     "EnterpriseObject",
     "Event",
+    "RuntimeConclusionIdempotency",
+    "RuntimeConclusionTransition",
+    "RuntimeOutputHandoff",
     "RuntimeSession",
     "RuntimeStartIdempotency",
     "RuntimeStartTransition",

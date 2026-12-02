@@ -36,6 +36,7 @@ def test_exact_schema_and_model_registration(identity_db):
         ("created_at", False),
         ("phase", True),
         ("state_version", True),
+        ("disposition", True),
     ]
     assert all(isinstance(c["type"], UUID) and c["default"] is None for c in columns[:4])
     timestamp = columns[4]
@@ -73,7 +74,8 @@ def test_exact_schema_and_model_registration(identity_db):
     ]
     assert metadata.get_unique_constraints(TABLE) == []
     assert {c["name"] for c in metadata.get_check_constraints(TABLE)} == {
-        "ck_runtime_sessions_running_task", "ck_runtime_sessions_valid_lifecycle"
+        "ck_runtime_sessions_running_task", "ck_runtime_sessions_valid_lifecycle",
+        "ck_runtime_sessions_valid_disposition",
     }
     model = Base.metadata.tables[TABLE]
     assert model is RuntimeSession.__table__
@@ -153,7 +155,9 @@ def test_fk_preserves_references_on_delete(identity_db, session_targets, target_
     assert (row.task_id, row.agent_definition_id) == (task.id, agent.id)
 
 
-def test_runtime_session_access_stays_within_a24_and_audit():
+def test_runtime_session_access_stays_within_a24_a27_and_audit():
+    from app.models.audit_record import SERVICE_ATTRIBUTION
+
     root = Path(__file__).resolve().parents[1] / "app"
     protected = re.compile(r"\b(?:RuntimeSession|runtime_session|runtime_sessions)\b")
     catalog_labels = {
@@ -169,6 +173,8 @@ def test_runtime_session_access_stays_within_a24_and_audit():
             "models/runtime_session.py", "models/runtime_start.py",
             "repositories/runtime_start_repository.py", "services/runtime_start_service.py",
             "services/audit_actions.py", "services/audit_service.py",
+            "models/runtime_conclusion.py", "repositories/runtime_conclusion_repository.py",
+            "services/runtime_execution_service.py", "core/authorization.py",
         }:
             continue
         tree = ast.parse(path.read_text())
@@ -196,6 +202,9 @@ def test_runtime_session_access_stays_within_a24_and_audit():
                     continue
                 if isinstance(node, ast.Constant) and node.value == "RuntimeSession":
                     continue
+            if (module == "models/audit_record.py" and isinstance(node, ast.Constant)
+                    and node.value == SERVICE_ATTRIBUTION):
+                continue
             if module == "models/event.py" and isinstance(node, ast.Constant):
                 if isinstance(node.value, str) and node.value in catalog_labels:
                     continue

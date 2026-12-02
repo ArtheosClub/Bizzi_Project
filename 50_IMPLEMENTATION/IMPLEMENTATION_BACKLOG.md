@@ -164,6 +164,8 @@ A-20 (Р-47, [ADR-0022](../docs/adr/0022-bounded-synthetic-wp23-content-and-r9.m
 
 ## WP14 — AgentDefinition Model 🟡
 
+**Slice 2a (AI/AJ):** A-26 extends the A-21 synthetic catalog to the executable fixture under the same Workspace-gated resolver and null-credential boundary.
+
 **A-21 (Р-57).** WP14 synthetic no-call configuration remainder only, under ADR-0023. Global Provider and Model reachability is confined to the Workspace-gated resolver. The bounded A-19 mutex remains test-only (A-23). Real-provider D-15 is open.
 
 Split by Amendment A-10 (`MVP_WORK_PACKAGE_PLAN.md` § Gate C —
@@ -455,6 +457,8 @@ shape question being resolved.
   then Engineering (deferred remainder).
 
 ## WP17 — Role and Permission Checks 🟡
+
+**Slice 2a (AI/AJ):** A-30 sequences the three exact T3/S4d grants defined in the WP plan for the synthetic slice. Full WP17 must re-check them.
 
 - **Goal**: basic RBAC for user, agent, reviewer, approver.
 - **Dependencies**: WP14 (🟡 — specifically WP14's deferred runtime/
@@ -814,6 +818,8 @@ ADW-06 Stage 1 is published and is the governing semantic source this entry wait
 
 ## WP21 — RuntimeSession Model 🟡
 
+**Slice 2a (AI/AJ):** A-26 adds the start-v2 binding with both human audits. A-27 admits the synthetic conclusion transition, evidence, hand-off and α audit. Reconciliation and Result remain separate.
+
 **A-24 (Р-62).** One human-performed start in the synthetic tests. Commit package and audit, session and immutable transition, its audit and durable idempotency fact atomically. E1 is self-describing. Conclusion, reconciliation, execution and Event enablement remain deferred.
 
 **A-16 foundation only.** Approved by the Project Owner under Р-21, record
@@ -944,6 +950,8 @@ ADW-05 Stage 1: exactly one `active` AgentDefinition, selected at the start of a
 
 ## WP25 — Minimal Context Assembly 🟡
 
+**Slice 2a (AI/AJ):** Slice 2a projects the immutable P1 package together with the pinned selector and definition. P1 still creates and audits the package inside the start transaction.
+
 **A-25 (Р-63).** The independently admitted S4c exact Task/R9 reader and evidence precede WP25. Assemble by value under locks inside P1. Any refusal leaves neither mutation or its artifacts.
 
 - **Goal**: task and related object produce a valid context package.
@@ -958,6 +966,8 @@ ADW-05 Stage 1: an attempt consumes context only as an immutable input from dura
 ADW-06 Stage 1: assembly reads the exact Task and its one admitted R9 `business_request` under the approved contract, copies only the closed allowlist as original values with provenance, and runs inside the human-performed start request (P1); a refusal writes no context row, mutation audit or domain Event, while required refusal and security signals are preserved. WP25 stays blocked through WP20 (A-06) and needs its own scope, the exact-source read admission and the implemented reader (Block 2 §4 inv. 7). Decisions Р-44, Р-49, Р-50, Р-53 (2026-12-01); provenance in `00_ARCHITECTURE/06_KNOWLEDGE/ADW_06_DECISION_REGISTER.md`.
 
 ## WP26 — LLM Provider Adapter 🔴
+
+**Slice 2a (AI/AJ):** A-28 admits the bounded canonical conversion contracts for slice 2a. Product-runtime WP26 and D-15 remain open.
 
 - **Goal**: provider-independent interface returns a structured test
   response.
@@ -977,6 +987,8 @@ Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. Ex
 **2026-11-30:** ADW-05 ratified GC-001 A identity semantics and confirmed MS-012 as provider-adapter transport only (superseding "ADW-05 … remain open" above for those two points only). WP26 still depends on WP09 and WP25 and on its independent product-runtime admission (Р-27 D4). Under D-15 (Р-27 D2), the scoped design must be prepared when the first real provider is planned for product runtime and approved before its use; the ADR-0004 exception applies where tables are introduced. Owner decision Р-40 (`BIZZI-OWNER-PACKET-V-R40-2026-11-30`), 2026-11-30. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ADW05_BLOCK4_RESOLUTION_CONFIGURATION_TOOLS_CONTEXT_2026-11-30_rev2.md`, SHA-256 `08fe498c04fbe09e9769a8b36978492066cfe12200f6cc998bcc4324f983a762`. Recording receipt SHA-256 `4c3a24652d708c9cb22ea60af3adf316642fab507aeb61d271eada00e2a99330`.
 
 ## WP27 — Agent Runtime Execution 🔴
+
+**Slice 2a (AI/AJ):** A-29 implements the one-use synthetic continuation through the amended start and conclusion. No independent execution entry or same-session retry is admitted.
 
 - **Goal**: one controlled session executes and stores output.
 - **Dependencies**: WP17 (🟡), WP21 (🔴), WP25 (🟡), WP26 (🔴).

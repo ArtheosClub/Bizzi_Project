@@ -97,10 +97,23 @@ EXACTLY_ONE_SUBJECT_REFERENCE = (
 )
 
 
+SERVICE_ATTRIBUTION = (
+    "(service_principal IS NULL AND service_origin IS NULL AND authority_basis IS NULL "
+    "AND action IS NOT NULL AND action <> 'runtime_session.concluded') OR "
+    "(service_principal IS NOT NULL AND service_origin IS NOT NULL AND authority_basis IS NOT NULL "
+    "AND action IS NOT NULL AND subject_runtime_session_id IS NOT NULL "
+    "AND actor_id IS NULL AND membership_id IS NULL "
+    "AND service_principal = 'platform_runtime_alpha' "
+    "AND service_origin = 'trusted_runtime_runner' "
+    "AND authority_basis = 'adw05_b3_7' AND action = 'runtime_session.concluded')"
+)
+
+
 class AuditRecord(Base):
     __tablename__ = "audit_records"
 
     __table_args__ = (
+        CheckConstraint(SERVICE_ATTRIBUTION, name="service_attribution"),
         CheckConstraint(
             EXACTLY_ONE_SUBJECT_REFERENCE,
             name="exactly_one_subject_reference",
@@ -149,6 +162,10 @@ class AuditRecord(Base):
     # ADR-0005 `AuditActions.*` named-constant vocabulary (A-11
     # Deliverables). The vocabulary itself belongs to this WP19 bounded
     # implementation's service layer; this column only carries the value.
+    service_principal: Mapped[str | None] = mapped_column(String(40))
+    service_origin: Mapped[str | None] = mapped_column(String(40))
+    authority_basis: Mapped[str | None] = mapped_column(String(40))
+
     action: Mapped[str] = mapped_column(String(64), nullable=False)
 
     # A-11 Deliverables: "content as a field-level diff," not a full

@@ -31,6 +31,7 @@
     "tests/test_slice1_context_source.py",
     "tests/test_slice1_migration.py",
     "tests/test_slice1_runtime_start.py",
+    "tests/test_slice2a_execution.py",
     "tests/test_synthetic_execution_boundary.py",
     "tests/test_task_model.py",
     "tests/test_task_persistence.py",

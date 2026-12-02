@@ -113,7 +113,7 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
-from app.core.actor_context import ActorContext
+from app.core.actor_context import ActorContext, ServiceActorContext
 from app.core.authorization import AuthorizationService
 from app.core.preproduction_guard import require_session
 from app.db.base import Base
@@ -122,6 +122,7 @@ from app.models.audit_record import AuditRecord
 from app.models.context_package import ContextPackage
 from app.models.enterprise_object import EnterpriseObject
 from app.models.runtime_session import RuntimeSession
+from app.models.runtime_start import RuntimeStartTransition
 from app.models.task import Task
 from app.models.user import User
 from app.models.workspace import Workspace
@@ -131,6 +132,7 @@ from app.services.audit_actions import (
     ALLOWED_ACTIONS_BY_SUBJECT_TYPE,
     BOOTSTRAP_ACTIONS,
     MEMBERSHIP_BOOTSTRAP_CREATED,
+    RUNTIME_SESSION_CONCLUDED,
     USER_BOOTSTRAP_CREATED,
     WORKSPACE_BOOTSTRAP_CREATED,
 )
@@ -203,6 +205,7 @@ class AuditService:
         content: Mapping[str, Any],
         expected_workspace_id: uuid.UUID | None = None,
         actor_context: ActorContext | None = None,
+        service_context: ServiceActorContext | None = None,
     ) -> None:
         """Record one audited mutation in the caller's open transaction.
 
@@ -239,16 +242,23 @@ class AuditService:
         #    thing, not merely an inadmissible value of the right kind.
         column = SUBJECT_COLUMNS.get(subject_type)
         if column is None:
-            raise TypeError(
-                f"unsupported audit subject kind: {subject_type.__name__}"
-            )
+            raise TypeError(f"unsupported audit subject kind: {subject_type.__name__}")
 
         # 2. Action admissible for that exact type. `isinstance` guards the
         #    membership test: a non-string action (unhashable, e.g. a list
         #    or dict) must not reach `in` and raise TypeError there,
         #    which is reserved for check 1 alone.
-        if not isinstance(action, str) or (
-            action not in ALLOWED_ACTIONS_BY_SUBJECT_TYPE[subject_type]
+        if action == RUNTIME_SESSION_CONCLUDED:
+            if (
+                subject_type is not RuntimeSession
+                or actor_context is not None
+                or service_context is None
+            ):
+                raise ValueError("conclusion audit requires service attribution")
+        elif (
+            service_context is not None
+            or not isinstance(action, str)
+            or (action not in ALLOWED_ACTIONS_BY_SUBJECT_TYPE[subject_type])
         ):
             raise ValueError(
                 f"action {action!r} is not an admissible action for subject "
@@ -315,18 +325,31 @@ class AuditService:
             )
 
         # Record 4b: every new governed ordinary mutation has attribution.
-        if actor_context is None:
-            raise ValueError("ordinary audit requires actor attribution")
-        validate_actor(session, actor_context, workspace_id)
+        if service_context is None:
+            if type(actor_context) is not ActorContext:
+                raise ValueError("ordinary audit requires actor attribution")
+            validate_actor(session, actor_context, workspace_id)
+        else:
+            require_session(session)
+            with session.no_autoflush:
+                invocation_id = session.scalar(
+                    select(RuntimeStartTransition.dispatch_invocation_id).where(
+                        RuntimeStartTransition.session_id == subject_id,
+                        RuntimeStartTransition.workspace_id == workspace_id,
+                    )
+                )
+            if invocation_id is None:
+                raise ValueError("conclusion audit requires an executable start binding")
+            AuthorizationService().assert_runtime_conclude(
+                service_context, workspace_id=workspace_id, invocation_id=invocation_id
+            )
 
         if isinstance(subject, (AgentDefinition, ContextPackage, RuntimeSession)):
             model = type(subject)
             # A-19 requires the exact persisted identity and trusted Workspace.
             # An ORM instance can stay marked persistent after its row is gone.
             if expected_workspace_id is None or state.identity != (subject_id,):
-                raise ValueError(
-                    "Audit requires a persisted identity and Workspace"
-                )
+                raise ValueError("Audit requires a persisted identity and Workspace")
             with session.no_autoflush:
                 persisted_id = session.scalar(
                     select(model.id).where(
@@ -342,8 +365,11 @@ class AuditService:
             workspace_id=workspace_id,
             action=action,
             content=detached_content,
-            actor_id=actor_context.actor_id,
-            membership_id=actor_context.membership_id,
+            actor_id=actor_context.actor_id if actor_context else None,
+            membership_id=actor_context.membership_id if actor_context else None,
+            service_principal=service_context.principal if service_context else None,
+            service_origin=service_context.origin if service_context else None,
+            authority_basis=service_context.authority_basis if service_context else None,
             **{column: subject_id},
         )
 

@@ -1156,6 +1156,26 @@ The internal service may be imported and invoked only by its synthetic tests out
 | WP31 | Task and Session Completion | P0 | WP21, WP30 | WP32 | Task/session statuses close consistently with result references |
 | WP32 | Internal End-to-End Demo | P0 | WP23–WP31 | WP33–WP39 | Full scenario runs from request to visible approved result |
 
+### Amendment approval records A-26–A-30 and synthetic conclusion (packets AI and AJ)
+
+Owner records `BIZZI-OWNER-PACKET-AI-R69-R79-2026-12-02` (Q-259 verified, receipt SHA-256 `1936be3651e6dfdc2f6d51898641dd48ddcef0540f7652d8dabf62633b754cbb`) and `BIZZI-OWNER-PACKET-AJ-R80-R84-2026-12-02` (Q-270 verified, receipt SHA-256 `fa6e608039565fc632c10f63bb3e3e1ba48fda07df2a98aa8354a2e52b0c9b43`). Controlling slice 2a scope rev3 SHA-256 `6038859dcc040a676dce26e6ddf373404d8cc80ae912ff256de97140062a0bcd` as amended by exact T11-a delta rev4 SHA-256 `25ebfaa07cf9dc735e961d9e6d1bd3e35271c8b5c7126ca41ed3a9a1875114f2`. Р-80 supersedes Р-78, and Р-84 reaffirms Р-79 for the amended scope. Q-267 approved the delta.
+
+| Amendment | WPs | Approval and scope |
+|---|---|---|
+| A-26 | WP14, WP21 | Р-69/Р-81, executable synthetic selector, pinned projection and start-v2 dispatch binding. Human start audit carries the binding when present. No-call starts retain both audits and a NULL binding. ADR-0023 addendum. |
+| A-27 | WP21 | Р-70/Р-72/Р-75/Р-83, one versioned conclusion and its transition, evidence, optional hand-off and exact audit attribution. ADR-0025/0026. |
+| A-28 | WP26 | Р-74, `bizzi-projection/1` to canonical context and `bizzi-handoff/1` conversion contracts only. |
+| A-29 | WP27 | Р-73/Р-76/Р-77 as amended by Р-80/Р-82/Р-83, one test-only entry and one-use capability, refuse repeat dispatch, leave ambiguous sessions occupying the Task slot. |
+| A-30 | WP17 | Р-71/Р-82, exact synthetic operation sequence before full WP17. Revalidate under later WP17. |
+
+| Exact operation | Principal and boundary |
+|---|---|
+| `runtime_execution.run` | Trusted continuation after the confirmed fresh start, with one-use capability and exact persisted binding. Reads the exact session, start and bound package only. |
+| `runtime_session.conclude` | α on the guarded source session, exact invocation and report. |
+| `runtime_session.replay_read` (S4d as amended) | Current Workspace owner on a full match under the start contract. Read-only identity, state, disposition and correlation ID. Replaces the proposed separate runner conclusion lookup. |
+
+T11-a never restarts execution in a RuntimeSession. Reconciliation, Result/2b, episodes outside the synthetic tests, provider selection, credentials, Events, and product-runtime WP26 remain unadmitted. No WP dependency or status changes. Record L and merge require their own owner decision.
+
 ### Amendment approval records A-21–A-25 and synthetic start (packet AF)
 
 Owner record `BIZZI-OWNER-PACKET-AF-R57-R65-2026-12-02`; receipt `workflow_BIZZI/2026-10_adw02/mvp_revision_2_owner_records_audit_2026-10-04/queue_owner_packet_af_slice1_p1_start_2026-12-02_RECORDING.json`, SHA-256 `75c500753bbe1c72157e562e0e95c5321ca3f999e774c50ca835d31e64a89e03`. Exact approved scope rev6 SHA-256 `bea813825e97793d98e659cf500ef6ea52f1feac47f3e28c545e0948ef3a65ef`; Q-235 APPROVE.
