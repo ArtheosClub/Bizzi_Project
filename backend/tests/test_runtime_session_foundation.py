@@ -175,6 +175,7 @@ def test_runtime_session_access_stays_within_a24_a27_and_audit():
             "services/audit_actions.py", "services/audit_service.py",
             "models/runtime_conclusion.py", "repositories/runtime_conclusion_repository.py",
             "services/runtime_execution_service.py", "core/authorization.py",
+            "repositories/result_repository.py", "services/runtime_result_service.py",
         }:
             continue
         tree = ast.parse(path.read_text())

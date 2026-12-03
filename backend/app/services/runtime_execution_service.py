@@ -46,6 +46,7 @@ from app.services.runtime_contracts import (
     is_executable,
     project,
 )
+from app.services.runtime_result_service import _continue_after_commit, _record_result
 from app.services.runtime_start_service import StartReply, StartStatus, _start_attempt
 
 log = logging.getLogger(__name__)
@@ -363,4 +364,9 @@ def start_and_execute(
             _CAPABILITIES.discard(capability)
     if disposition is None:
         return reply
-    return replace(reply, session_phase="concluded", disposition=disposition)
+    completed = replace(reply, session_phase="concluded", disposition=disposition)
+    if disposition != "completed":
+        return completed
+    continuation = _continue_after_commit(started._workspace_id, started.session_id)
+    outcome = _record_result(sessions, continuation)
+    return replace(completed, result_id=outcome.result_id, result_state=outcome.state)

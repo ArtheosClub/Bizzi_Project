@@ -28,6 +28,7 @@ from typing import Final
 from app.models.agent_definition import AgentDefinition
 from app.models.context_package import ContextPackage
 from app.models.enterprise_object import EnterpriseObject
+from app.models.result import Result
 from app.models.runtime_session import RuntimeSession
 from app.models.task import Task
 
@@ -39,6 +40,7 @@ AGENT_DEFINITION_CREATED = "agent_definition.created"
 CONTEXT_PACKAGE_CREATED = "context_package.created"
 RUNTIME_SESSION_STARTED = "runtime_session.started"
 RUNTIME_SESSION_CONCLUDED = "runtime_session.concluded"
+RESULT_RECORDED = "result.recorded"
 
 #: The bounded service-admissibility surface: which actions may be recorded
 #: against which subject type. A-11 grants the authorization; this table only
@@ -54,6 +56,7 @@ ALLOWED_ACTIONS_BY_SUBJECT_TYPE: Final[Mapping[type, frozenset[str]]] = MappingP
         AgentDefinition: frozenset({AGENT_DEFINITION_CREATED}),
         ContextPackage: frozenset({CONTEXT_PACKAGE_CREATED}),
         RuntimeSession: frozenset({RUNTIME_SESSION_STARTED}),
+        Result: frozenset({RESULT_RECORDED}),
     }
 )
 

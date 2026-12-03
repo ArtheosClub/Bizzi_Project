@@ -420,10 +420,10 @@ CORPUS_SHA256 = {
         '9a41afdce7619116391450c070f9f552a2ff08d2990674af8cdff1121f324554'
     ),
     'backend/app/services/audit_actions.py': (
-        '90c800709e4aa9150f9ded2a14d579a79784bec49e8b440881ba35903645e49a'
+        '3b8dc063bf3301b908def186c28499c2f5b7870015d8392347ed9fc61c6d3102'
     ),
     'backend/app/services/audit_service.py': (
-        'd221567503ce1d3c21c93735da71805d998a4d66e4362548a19f5a083b389178'
+        'a36f9e51268c088af8d49d24b058cfd3c5167ff84d24ccfc178fe3e867d3e8b0'
     ),
     'backend/app/services/bootstrap_service.py': (
         'fcb2aa57ab322e3cc6f23accbedd7da6585f4ff66676a1764fbe4315b02acfb4'
@@ -450,7 +450,7 @@ CORPUS_SHA256 = {
         'ff9a8560ad9d281ef4921128e205cd2611a9c23eac54d60d531f43935c1118dc'
     ),
     'backend/app/repositories/runtime_start_repository.py': (
-        '94e034a223d38f8f28957695ee7800280a58bbe99199d2a08ad36dec5dcecfb4'
+        'da687dce8ca5e455119f88bec53ab081c79607946816b083afb8001de1777e26'
     ),
     'backend/app/repositories/synthetic_resolution_repository.py': (
         '8a5dc953849d6f96fd7a2a26af51cc83c4667465df6385dfa51791437eda5d6a'
@@ -465,7 +465,7 @@ CORPUS_SHA256 = {
         '66c926da41058a52a43d3648023b47a4fe7926caef56ed9ed59306094e34e601'
     ),
     'backend/app/services/runtime_start_service.py': (
-        '843bcd09490579092d2db9416d77ffefaff7009ad54c07ad1b4ad45378208134'
+        '8d189d0088b8db31b5b3ffd2e11429184ffb629d42815a18ce886e740288d082'
     ),
     'backend/app/repositories/runtime_conclusion_repository.py': (
         '1c4082cdc5e375daab6f1407ea313a4e0bb037525eb9fc330463067c3f6573d5'
@@ -474,7 +474,13 @@ CORPUS_SHA256 = {
         '4ca4e6acde15946b31fa34fc1dec7abeb2f1199db6f564ef8ed36de88cb33a8f'
     ),
     'backend/app/services/runtime_execution_service.py': (
-        '582a2382ed84a9cdbc455000bc0492fa3f1e61532a07c21026d51c19a6996955'
+        '902a7692d24d4a546da480e543f4964c33021408dce26150301ad719bb9510d5'
+    ),
+    'backend/app/services/runtime_result_service.py': (
+        'e7c5c7552db3e58afc42f314822269c176467d39959a19e42c280ae88173fa4c'
+    ),
+    'backend/app/repositories/result_repository.py': (
+        '89bda8c2736340a742dacd96f78b89028ab7bffa6e22ce721c2b82988296c738'
     ),
 }
 DELEGATED_CALLERS = {

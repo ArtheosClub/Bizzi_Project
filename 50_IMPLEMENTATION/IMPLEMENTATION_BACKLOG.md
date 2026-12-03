@@ -458,6 +458,8 @@ shape question being resolved.
 
 ## WP17 — Role and Permission Checks 🟡
 
+**Slice 2b (AL):** A-32 sequences exact `result.record` and amended S4d before full WP17.
+
 **Slice 2a (AI/AJ):** A-30 sequences the three exact T3/S4d grants defined in the WP plan for the synthetic slice. Full WP17 must re-check them.
 
 - **Goal**: basic RBAC for user, agent, reviewer, approver.
@@ -601,6 +603,8 @@ Numbering from the pre-A-15 entry is retained for cross-reference. See the pinne
    while drafting A-06).
 
 ## WP19 — AuditRecord Model 🟡
+
+**Slice 2b (AL):** A-34 admits the Result audit path for the first WP28 writer, with ADR-0027 and the total attribution CHECK addendum.
 
 **A-18, option A (Owner Р-31 / Р-32).** Migration `wp19_02` adds nullable
 UUID paths for AgentDefinition and RuntimeSession without subject FKs or
@@ -988,6 +992,8 @@ Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. Ex
 
 ## WP27 — Agent Runtime Execution 🔴
 
+**Slice 2b (AL):** A-33 adds the private post-commit continuation; a Result failure does not alter the already committed conclusion.
+
 **Slice 2a (AI/AJ):** A-29 implements the one-use synthetic continuation through the amended start and conclusion. No independent execution entry or same-session retry is admitted.
 
 - **Goal**: one controlled session executes and stores output.
@@ -1002,6 +1008,8 @@ Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. Ex
 ADW-05 Stage 1 decides C7 semantically (configuration pinned at start, observed facts at conclusion) and the durable output hand-off (chapter §§7, 9). WP27 still depends on WP17, WP21, WP25 (through WP20) and WP26; its admission must define the mismatch/unobserved-model rule before provider use. This note admits nothing: see the cumulative admission gates in `00_ARCHITECTURE/05_RUNTIME/AGENT_RUNTIME.md` §5 (table) and §6 (B3-6). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
 
 ## WP28 — Structured Recommendation Result 🟡
+
+**Slice 2b (AL):** A-31 delivers the bounded immutable synthetic Result and scoped read-only replay. A-35 defers W3 recovery under D-26.
 
 - **Goal**: result includes summary, recommendation, confidence,
   assumptions.

@@ -20,6 +20,7 @@ from app.models.audit_record import AuditRecord
 from app.models.context_package import ContextPackage
 from app.models.enterprise_object import EnterpriseObject
 from app.models.event import Event
+from app.models.result import Result
 from app.models.runtime_conclusion import (
     RuntimeConclusionIdempotency,
     RuntimeConclusionTransition,
@@ -48,6 +49,7 @@ __all__ = [
     "AuditRecord",
     "EnterpriseObject",
     "Event",
+    "Result",
     "RuntimeConclusionIdempotency",
     "RuntimeConclusionTransition",
     "RuntimeOutputHandoff",
