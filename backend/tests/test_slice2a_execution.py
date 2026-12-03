@@ -430,6 +430,7 @@ def test_downgrade_refuses_binding(executable, monkeypatch):
         row.e1_pin = {k: v for k, v in row.e1_pin.items() if k != "provider_kind"}
         row.projection_definition = None
         row.projection_sha256 = None
+        row.task_id, row.task_attempt_seq = None, None
         db.flush()
         with pytest.raises(DBAPIError, match="Downgrade would discard slice 2a evidence"):
             with db.connection().begin_nested():

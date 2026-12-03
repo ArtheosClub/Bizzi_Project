@@ -3,23 +3,39 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
 START_KEY_CONSTRAINT = "uq_runtime_start_idempotency_scope_key"
+START_ATTEMPT_SEQUENCE_UNIQUE = "uq_start_task_attempt_seq"
 START_CONTRACT = "runtime_session.start/v1"
 
 
 class RuntimeStartTransition(Base):
     __tablename__ = "runtime_start_transitions"
+    __table_args__ = (
+        CheckConstraint("(task_id IS NULL) = (task_attempt_seq IS NULL)", name="task_attempt_pair"),
+        CheckConstraint("task_attempt_seq >= 1", name="task_attempt_positive"),
+        UniqueConstraint("task_id", "task_attempt_seq", name=START_ATTEMPT_SEQUENCE_UNIQUE),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id"), index=True)
     session_id: Mapped[UUID] = mapped_column(ForeignKey("runtime_sessions.id"), unique=True)
     package_id: Mapped[UUID] = mapped_column(ForeignKey("context_packages.id"), unique=True)
+    task_id: Mapped[UUID | None] = mapped_column()
+    task_attempt_seq: Mapped[int | None] = mapped_column(BigInteger)
     from_phase: Mapped[str | None] = mapped_column(String(16))
     to_phase: Mapped[str] = mapped_column(String(16))
     disposition: Mapped[str | None] = mapped_column(String(16))

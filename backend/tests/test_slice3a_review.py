@@ -26,13 +26,14 @@ from app.models import (
     Result,
     ResultReview,
     RuntimeSession,
+    RuntimeStartTransition,
     Task,
 )
 from app.services import runtime_execution_service as runner
 from app.services import runtime_review_service as writer
 from app.services.audit_service import AuditService
 from app.services.runtime_contracts import digest
-from tests.slice1_migration import migrate_slice3a
+from tests.slice1_migration import migrate_slice3a, migrate_slice3b
 from tests.test_slice1_runtime_start import scenario  # noqa: F401
 from tests.test_slice2a_execution import executable, invoke  # noqa: F401
 
@@ -571,6 +572,7 @@ def test_empty_round_trip_preserves_legacy_audit(identity_db, owner_graph):
     migrate_slice3a(connection)
     assert dict(connection.execute(query).mappings().one()) == before
     migrate_slice3a(connection, upgrade=True)
+    migrate_slice3b(connection, upgrade=True)
 
 
 @pytest.mark.parametrize("occupied", ["review", "subject", "action"])
@@ -578,6 +580,10 @@ def test_guarded_downgrade_refuses_each_evidence_path(executable, occupied):  # 
     reply = invoke(executable)
     with executable[1].begin() as db:
         connection = db.connection()
+        db.execute(update(RuntimeStartTransition).where(
+            RuntimeStartTransition.session_id == reply.session_id
+        ).values(task_id=None, task_attempt_seq=None))
+        migrate_slice3b(connection)
         if occupied == "review":
             db.execute(
                 delete(AuditRecord).where(AuditRecord.subject_result_review_id == reply.review_id)

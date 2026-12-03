@@ -27,6 +27,7 @@ from typing import Final
 
 from app.models.agent_definition import AgentDefinition
 from app.models.context_package import ContextPackage
+from app.models.decision import Decision
 from app.models.enterprise_object import EnterpriseObject
 from app.models.result import Result
 from app.models.result_review import ResultReview
@@ -43,6 +44,8 @@ RUNTIME_SESSION_STARTED = "runtime_session.started"
 RUNTIME_SESSION_CONCLUDED = "runtime_session.concluded"
 RESULT_RECORDED = "result.recorded"
 RESULT_REVIEW_RECORDED = "result_review.recorded"
+DECISION_RECORDED = "decision.recorded"
+TASK_OUTCOME_RECORDED = "task.outcome_recorded"
 
 #: The bounded service-admissibility surface: which actions may be recorded
 #: against which subject type. A-11 grants the authorization; this table only
@@ -54,12 +57,13 @@ RESULT_REVIEW_RECORDED = "result_review.recorded"
 ALLOWED_ACTIONS_BY_SUBJECT_TYPE: Final[Mapping[type, frozenset[str]]] = MappingProxyType(
     {
         EnterpriseObject: frozenset({ENTERPRISE_OBJECT_CREATED, ENTERPRISE_OBJECT_UPDATED}),
-        Task: frozenset({TASK_CREATED, TASK_UPDATED}),
+        Task: frozenset({TASK_CREATED, TASK_UPDATED, TASK_OUTCOME_RECORDED}),
         AgentDefinition: frozenset({AGENT_DEFINITION_CREATED}),
         ContextPackage: frozenset({CONTEXT_PACKAGE_CREATED}),
         RuntimeSession: frozenset({RUNTIME_SESSION_STARTED}),
         Result: frozenset({RESULT_RECORDED}),
         ResultReview: frozenset({RESULT_REVIEW_RECORDED}),
+        Decision: frozenset({DECISION_RECORDED}),
     }
 )
 

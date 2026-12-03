@@ -113,6 +113,7 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
+import app.repositories.decision_repository as decision_repository
 import app.repositories.result_repository as result_repository
 import app.repositories.result_review_repository as result_review_repository
 from app.core.actor_context import ActorContext, ServiceActorContext
@@ -122,12 +123,14 @@ from app.db.base import Base
 from app.models.agent_definition import AgentDefinition
 from app.models.audit_record import AuditRecord
 from app.models.context_package import ContextPackage
+from app.models.decision import Decision
 from app.models.enterprise_object import EnterpriseObject
 from app.models.result import Result
 from app.models.result_review import ResultReview
 from app.models.runtime_session import RuntimeSession
 from app.models.runtime_start import RuntimeStartTransition
 from app.models.task import Task
+from app.models.task_outcome import TaskOutcomeRecord
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.models.workspace_membership import WorkspaceMembership
@@ -135,10 +138,12 @@ from app.repositories import audit_record_repository
 from app.services.audit_actions import (
     ALLOWED_ACTIONS_BY_SUBJECT_TYPE,
     BOOTSTRAP_ACTIONS,
+    DECISION_RECORDED,
     MEMBERSHIP_BOOTSTRAP_CREATED,
     RESULT_RECORDED,
     RESULT_REVIEW_RECORDED,
     RUNTIME_SESSION_CONCLUDED,
+    TASK_OUTCOME_RECORDED,
     USER_BOOTSTRAP_CREATED,
     WORKSPACE_BOOTSTRAP_CREATED,
 )
@@ -158,11 +163,14 @@ SUBJECT_COLUMNS: Final[Mapping[type, str]] = MappingProxyType(
         RuntimeSession: "subject_runtime_session_id",
         Result: "subject_result_id",
         ResultReview: "subject_result_review_id",
+        Decision: "subject_decision_id",
     }
 )
 
 
-def _validate_and_detach_content(content: Mapping[str, Any]) -> dict[str, list[Any]]:
+def _validate_and_detach_content(
+    content: Mapping[str, Any], *, allow_null_predecessor: bool = False,
+) -> dict[str, list[Any]]:
     """Validate a field-level diff and return a deep, detached copy.
 
     Form: `{"field_name": [before, after]}`. Validated and detached one
@@ -196,7 +204,9 @@ def _validate_and_detach_content(content: Mapping[str, Any]) -> dict[str, list[A
         except (TypeError, ValueError) as exc:
             raise ValueError(f"content[{key!r}] is not JSON-compatible: {exc}") from exc
         before, after = roundtripped
-        if before == after:
+        if before == after and not (
+            allow_null_predecessor and key == "previous_record_id" and before is None
+        ):
             raise ValueError(f"content[{key!r}] records no change: before and after are equal")
         detached[key] = [before, after]
     return detached
@@ -216,6 +226,7 @@ class AuditService:
         actor_context: ActorContext | None = None,
         service_context: ServiceActorContext | None = None,
         review_binding: ReviewBinding | None = None,
+        outcome_record: TaskOutcomeRecord | None = None,
     ) -> None:
         """Record one audited mutation in the caller's open transaction.
 
@@ -287,7 +298,9 @@ class AuditService:
 
         # 3. Field-level diff -- validated and detached before anything
         #    below touches `session`.
-        detached_content = _validate_and_detach_content(content)
+        detached_content = _validate_and_detach_content(
+            content, allow_null_predecessor=action == TASK_OUTCOME_RECORDED
+        )
 
         # 4. Already deleted and flushed -- checked first, because such a
         #    subject is also non-persistent and would otherwise be
@@ -348,7 +361,16 @@ class AuditService:
         if service_context is None:
             if type(actor_context) is not ActorContext:
                 raise ValueError("ordinary audit requires actor attribution")
-            validate_actor(session, actor_context, workspace_id)
+            operation = {
+                DECISION_RECORDED: "decision.record",
+                TASK_OUTCOME_RECORDED: "task.record_outcome",
+            }.get(action)
+            validate_actor(session, actor_context, workspace_id, operation=operation)
+            if operation is not None:
+                _validate_human_outcome_audit(
+                    session, actor_context, subject, action, detached_content,
+                    expected_workspace_id, outcome_record,
+                )
         elif isinstance(subject, ResultReview):
             if review_binding is None or expected_workspace_id is None:
                 raise ValueError("Review audit requires a bound invocation and Workspace")
@@ -564,7 +586,10 @@ class AuditService:
             raise ValueError("bootstrap audit timestamps differ")
 
 
-def validate_actor(session: Session, context: ActorContext | None, workspace_id: uuid.UUID) -> None:
+def validate_actor(
+    session: Session, context: ActorContext | None, workspace_id: uuid.UUID,
+    *, operation: str | None = None,
+) -> None:
     if context is None or not context.request_id:
         raise ValueError("ordinary audit requires actor attribution")
     require_session(session)
@@ -583,7 +608,15 @@ def validate_actor(session: Session, context: ActorContext | None, workspace_id:
     if row is None or row[0].deactivated_at is not None:
         raise ValueError("invalid ordinary audit actor attribution")
     user, membership, workspace = row
-    AuthorizationService().assert_owner(
+    authorization = AuthorizationService()
+    check = {
+        None: authorization.assert_owner,
+        "decision.record": authorization.assert_decision_record,
+        "task.record_outcome": authorization.assert_task_record_outcome,
+    }.get(operation)
+    if check is None:
+        raise ValueError("unadmitted human operation")
+    check(
         context,
         membership_id=membership.id,
         member_id=user.id,
@@ -592,3 +625,71 @@ def validate_actor(session: Session, context: ActorContext | None, workspace_id:
         role=membership.role,
         resource_workspace_id=workspace_id,
     )
+
+
+def decision_audit_content(decision: Decision) -> dict[str, list[Any]]:
+    return {
+        "decision_id": [None, str(decision.id)],
+        "basis_result_id": [None, str(decision.basis_result_id)],
+        "basis_review_id": [None, str(decision.basis_review_id)],
+        "outcome": [None, decision.outcome],
+        "request_digest": [None, decision.request_digest],
+    }
+
+
+def task_outcome_audit_content(record: TaskOutcomeRecord) -> dict[str, list[Any]]:
+    return {
+        "task_id": [None, str(record.task_id)],
+        "outcome_record_id": [None, str(record.id)],
+        "basis_decision_id": [None, str(record.basis_decision_id)],
+        "kind": [None, record.kind],
+        "phase_before": [None, record.phase_before],
+        "phase_after": [None, record.phase_after],
+        "previous_record_id": [
+            None, str(record.previous_record_id) if record.previous_record_id is not None else None
+        ],
+    }
+
+
+def _validate_human_outcome_audit(
+    db: Session, actor: ActorContext, subject: Base, action: str,
+    content: Mapping[str, Any], workspace_id: uuid.UUID | None,
+    outcome: TaskOutcomeRecord | None,
+) -> None:
+    if workspace_id != actor.workspace_id or workspace_id is None:
+        raise ValueError("Decision and outcome audit require the exact Workspace")
+    with db.no_autoflush:
+        if isinstance(subject, Decision) and action == DECISION_RECORDED:
+            stored = decision_repository.decision(db, workspace_id, subject.id)
+            if (
+                stored is not subject
+                or stored.decided_by_actor_id != actor.actor_id
+                or stored.decided_by_membership_id != actor.membership_id
+                or content != decision_audit_content(stored)
+            ):
+                raise ValueError("Decision audit requires the exact persisted determination")
+            return
+
+        if (
+            not isinstance(subject, Task) or action != TASK_OUTCOME_RECORDED
+            or type(outcome) is not TaskOutcomeRecord or object_session(outcome) is not db
+            or not sa_inspect(outcome).persistent or outcome in db.deleted
+        ):
+            raise ValueError("Task outcome audit requires the exact persisted fact")
+        stored_outcome = decision_repository.outcome_for_decision(
+            db, workspace_id, outcome.basis_decision_id
+        )
+        decision = decision_repository.decision(db, workspace_id, outcome.basis_decision_id)
+        task = decision_repository.task(db, workspace_id, subject.id)
+        if (
+            stored_outcome is not outcome or task is not subject or decision is None
+            or outcome.task_id != subject.id or outcome.phase_after != task.phase
+            or outcome.actor_id != actor.actor_id or outcome.membership_id != actor.membership_id
+            or decision.decided_by_actor_id != actor.actor_id
+            or decision.decided_by_membership_id != actor.membership_id
+            or {"approve": "completed", "reject": "cancelled", "rework": "rework_requested"}.get(
+                decision.outcome
+            ) != outcome.kind
+            or content != task_outcome_audit_content(outcome)
+        ):
+            raise ValueError("Task outcome audit requires matching authority and history")

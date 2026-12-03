@@ -1029,6 +1029,10 @@ this bounded synthetic slice.
 
 ## WP29 — Human Approval Flow 🟡
 
+**Slice 3b (AQ):** A-43 and A-46 admit the exact synthetic human operations
+and replay contract, with D-27 under A-47. This is a bounded prior-packet
+admission; the full approval WP remains open.
+
 - **Goal**: approver can approve, reject, or request rework.
 - **Dependencies**: WP16, WP17 (🟡), WP28 (🟡).
 - **Deliverables**: blocked transitively, though the approval mechanics
@@ -1041,6 +1045,9 @@ ADW-05 Stage 1: a passing validation is required before human approval; review i
 
 ## WP30 — Decision Record and Events 🟡
 
+**Slice 3b (AQ):** A-42/A-45/A-48 deliver a bounded immutable Decision,
+typed audit and scoped proof. Events remain deferred.
+
 - **Goal**: decision and related events/audit records persisted.
 - **Dependencies**: WP18, WP19, WP29 (🟡).
 - **Deliverables**: blocked transitively.
@@ -1049,6 +1056,10 @@ ADW-05 Stage 1: a passing validation is required before human approval; review i
 - **Owner**: Engineering.
 
 ## WP31 — Task and Session Completion 🟡
+
+**Slice 3b (AQ):** A-44 owns a separately governed Task outcome in the same
+transaction. Approve completes, Reject cancels and rework retains active.
+A-49 shares the start-path Task lock and orders fresh attempts.
 
 - **Goal**: task/session statuses close consistently with result
   references.

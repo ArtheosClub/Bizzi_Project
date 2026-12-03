@@ -34,6 +34,7 @@
     "tests/test_slice2a_execution.py",
     "tests/test_slice2b_result.py",
     "tests/test_slice3a_review.py",
+    "tests/test_slice3b_decision.py",
     "tests/test_synthetic_execution_boundary.py",
     "tests/test_task_model.py",
     "tests/test_task_persistence.py",

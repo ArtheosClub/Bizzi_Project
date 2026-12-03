@@ -110,6 +110,48 @@ class AuthorizationService:
         ):
             raise AccessDeniedError()
 
+    def assert_decision_record(
+        self,
+        context: ActorContext,
+        *,
+        member_id: UUID,
+        membership_id: UUID,
+        workspace_id: UUID,
+        workspace_owner_id: UUID,
+        role: str,
+        resource_workspace_id: UUID,
+    ) -> None:
+        self.assert_owner(
+            context,
+            member_id=member_id,
+            membership_id=membership_id,
+            workspace_id=workspace_id,
+            workspace_owner_id=workspace_owner_id,
+            role=role,
+            resource_workspace_id=resource_workspace_id,
+        )
+
+    def assert_task_record_outcome(
+        self,
+        context: ActorContext,
+        *,
+        member_id: UUID,
+        membership_id: UUID,
+        workspace_id: UUID,
+        workspace_owner_id: UUID,
+        role: str,
+        resource_workspace_id: UUID,
+    ) -> None:
+        self.assert_owner(
+            context,
+            member_id=member_id,
+            membership_id=membership_id,
+            workspace_id=workspace_id,
+            workspace_owner_id=workspace_owner_id,
+            role=role,
+            resource_workspace_id=resource_workspace_id,
+        )
+
     def assert_owner(
         self,
         context: ActorContext,

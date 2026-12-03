@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.actor_context import ActorContext
@@ -113,6 +113,16 @@ def has_running(session: Session, workspace_id: UUID, task_id: UUID) -> bool:
         )
         is not None
     )
+
+
+def latest_attempt_seq(session: Session, workspace_id: UUID, task_id: UUID) -> int:
+    require_session(session)
+    return session.scalar(
+        select(func.max(RuntimeStartTransition.task_attempt_seq)).where(
+            RuntimeStartTransition.workspace_id == workspace_id,
+            RuntimeStartTransition.task_id == task_id,
+        )
+    ) or 0
 
 
 def add(

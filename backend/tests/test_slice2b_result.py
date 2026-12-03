@@ -27,7 +27,7 @@ from app.services import runtime_start_service as start_service
 from app.services.audit_service import AuditService
 from app.services.runtime_contracts import digest
 from app.services.runtime_start_service import StartStatus
-from tests.slice1_migration import migrate_slice2b, migrate_slice3a
+from tests.slice1_migration import migrate_slice2b, migrate_slice3a, migrate_slice3b
 from tests.test_slice1_runtime_start import TOKEN, scenario  # noqa: F401
 from tests.test_slice2a_execution import executable, invoke  # noqa: F401
 
@@ -368,6 +368,9 @@ def test_downgrade_refuses_result_or_its_audit(executable):  # noqa: F811
     reply = invoke(executable)
     _, sessions, _, _, _ = executable
     with sessions.begin() as db:
+        db.execute(update(RuntimeStartTransition).where(
+            RuntimeStartTransition.session_id == reply.session_id
+        ).values(task_id=None, task_attempt_seq=None))
         db.execute(
             delete(AuditRecord).where(AuditRecord.subject_result_review_id == reply.review_id)
         )
@@ -522,6 +525,7 @@ def test_real_v1_rows_replay_after_wp28_upgrade(scenario):  # noqa: F811
         migrate_slice2a(conn, upgrade=True)
         migrate_slice2b(conn, upgrade=True)
         migrate_slice3a(conn, upgrade=True)
+        migrate_slice3b(conn, upgrade=True)
     reply = invoke(scenario, "v1-key")
     assert reply.status == StartStatus.REPLAY and reply.session_id == ids["sid"]
     assert reply.result_id is None and reply.dispatch_invocation_id is None

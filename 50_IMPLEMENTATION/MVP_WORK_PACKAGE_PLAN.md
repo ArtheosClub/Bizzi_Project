@@ -1256,6 +1256,30 @@ P5 applies before SQL in the writer and resolver. No human Decision, Task
 outcome, Event, recovery, endpoint or real-provider scope. Record L and merge
 require separate permission.
 
+
+### Amendment approval records A-42–A-49 and synthetic Decision/Task outcome (packet AQ)
+
+Owner answer «107-110да 111а 112-115да», 2026-12-03, 17:19 Europe/Sofia. Receipt
+SHA-256 `0f0b7c69ea68b56618d1662186e46ce00fcd2f0aa9e36a6d4ff349ce80e9cfb7`,
+verified Q-307. Approved scope rev4 SHA-256
+`58e28dcc1c7bcbcb3f15f41a092dec3a365ede84caa5a2cec6f26900ba22f074`,
+Q-304 APPROVE. The existing WP dependency graph is unchanged.
+
+| Amendment | Scope | Owner approval |
+|---|---|---|
+| A-42 | WP30 | Р-107/Р-108, one immutable Decision per reviewed Result and evidence-only classification. |
+| A-43 | WP17/WP29 | Р-109, exact human effects, stabilized owner authority and replay/resolver eligibility. [ADR-0030](../docs/adr/0030-bounded-human-decision-and-task-outcome.md). |
+| A-44 | WP31 | Р-110/Р-111(a), serial Task outcome append. Approve completes, Reject cancels, and rework retains active phase. |
+| A-45 | WP19/ADW-07 | Р-112/Р-113, exact human audit pairs and originating non-emission. [ADR-0031](../docs/adr/0031-decision-audit-subject.md). |
+| A-46 | WP29–WP31 seam | Р-114, scoped idempotency before eligibility, stable recorded phase, read-only resolution. |
+| A-47 | ADW-03/WP29 | Р-109, deferred [D-27](../docs/planning/DEFERRED_ARCHITECTURE_INITIATIVES.md#d-27--bounded-single-owner-decision-eligibility). |
+| A-48 | WP30/WP31 | Р-115, test-side scoped trace through the persisted review, Result and bound package. |
+| A-49 | 2a start / WP27 | Р-110, per-Task sequence under the shared Task lock, with legacy exclusion and start-only collision refusal. |
+
+Р-115 authorizes one PR with migration `wp29_01`, the prior written checklist
+and the rev4 checks. No Event or product endpoint. Record L and merge require
+separate approval.
+
 ## Gate E — MVP Completion
 
 | ID | Title | Priority | Depends On | Blocks | Deliverable / Acceptance Criteria |
