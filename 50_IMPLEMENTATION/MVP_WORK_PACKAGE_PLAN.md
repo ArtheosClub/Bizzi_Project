@@ -1280,6 +1280,26 @@ Q-304 APPROVE. The existing WP dependency graph is unchanged.
 and the rev4 checks. No Event or product endpoint. Record L and merge require
 separate approval.
 
+### Amendment approval records A-50 and A-51 (packet AT)
+
+Owner packet AT, `BIZZI-OWNER-PACKET-AT-R119-R125-2026-12-03`,
+2026-12-03, verbatim «119-125да». Recording receipt SHA-256
+`9b93d8dd42e2b25e4333e20306ba45691ee341e5899e05fc0c831155c2ff1b21`,
+Q-323 RECORDING VERIFIED. Exact scope rev2 SHA-256
+`15fa247f8c7372a7ffa82317c279d2452701177c9f5f9c3a784c2a12f5d52496`,
+Q-320 APPROVE. Applies to prospective slice 4a only; existing WP
+dependencies remain in force.
+
+| Amendment | Scope | Owner approval |
+|---|---|---|
+| A-50 | WP18 | Р-119: seven exact Event types (including existing `task.created`); same-transaction W1 evidence for RuntimeSession and Result; V5–V9 refused before subject validation. No schema change. |
+| A-51 | WP27 start, WP21 conclusion, WP28 Result, WP31 Task outcome | Р-120…Р-124: [ADR-0032](../docs/adr/0032-bounded-slice4a-domain-event-emitters.md) placement and exact call sites; existing grant, lock, audit, failure and replay boundaries; fresh-only emission, retained history, and combined code rollback. |
+
+Р-125 authorizes one bounded implementation PR, with tests 1–9, no
+migration, and pre-coding checklist. A committed no-call start writes V1
+and has no conclusion Event. The 4a timeline is partial WP04 evidence.
+Record L and merge require separate approval.
+
 ## Gate E — MVP Completion
 
 | ID | Title | Priority | Depends On | Blocks | Deliverable / Acceptance Criteria |

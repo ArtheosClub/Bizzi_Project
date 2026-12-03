@@ -117,9 +117,13 @@ def test_approve_traces_exact_review_and_preserves_input(reviewed):
             db.execute(select(model.__table__).where(model.id == ident)).one()
             for model, ident in ((Result, reply.result_id), (ResultReview, reply.review_id))
         ]
-        assert (
-            db.scalars(select(Event.id).where(Event.workspace_id == data.actor.workspace_id)).all()
-            == events
+        extra = db.scalars(
+            select(Event).where(
+                Event.workspace_id == data.actor.workspace_id, Event.id.not_in(events)
+            )
+        ).one()
+        assert (extra.event_type, extra.subject_id, extra.task_id) == (
+            "task.completed", data.task_id, data.task_id
         )
         rows = {audit.action: audit for audit in _audits(db, data.actor.workspace_id)}
         assert rows["decision.recorded"].subject_decision_id == decision.id

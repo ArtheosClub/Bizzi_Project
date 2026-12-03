@@ -12,8 +12,10 @@ from app.models.task_outcome import TaskOutcomeRecord
 from app.repositories import decision_repository as store
 from app.services.audit_actions import TASK_OUTCOME_RECORDED
 from app.services.audit_service import AuditService, task_outcome_audit_content, validate_actor
+from app.services.event_service import EventService
 
 EFFECT_BY_OUTCOME = {"approve": "complete", "reject": "cancel", "rework": "keep_active_rework"}
+_TERMINAL_EVENTS = {"completed": "task.completed", "cancelled": "task.cancelled"}
 OUTCOME_FACT = {
     "complete": ("completed", "completed"),
     "cancel": ("cancelled", "cancelled"),
@@ -95,4 +97,12 @@ def _record_task_outcome(
         outcome_record=record,
         content=task_outcome_audit_content(record),
     )
+    if (event_type := _TERMINAL_EVENTS.get(record.kind)) is not None:
+        EventService.record(
+            db,
+            event_type=event_type,
+            subject=task,
+            task=task,
+            workspace_id=actor.workspace_id,
+        )
     return record

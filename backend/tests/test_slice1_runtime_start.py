@@ -181,7 +181,7 @@ def test_atomic_start_package_provenance_pin_and_replay(scenario, monkeypatch):
     assert baseline[:5] == [0, 0, 0, 0, 0]
     reply = invoke(scenario)
     assert reply.status == StartStatus.STARTED
-    assert state(scenario) == [1, 1, 1, 1, 2, baseline[-1]]
+    assert state(scenario) == [1, 1, 1, 1, 2, baseline[-1] + 1]
     with sessions.begin() as db:
         clear_catalog(db, fixture)
         transition = db.scalar(
@@ -240,7 +240,7 @@ def test_atomic_start_package_provenance_pin_and_replay(scenario, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("replay attempted fresh work")
 
-    monkeypatch.setattr(service, "read_exact_source", forbidden)
+    monkeypatch.setattr(service, "_read_exact_source_with_task", forbidden)
     monkeypatch.setattr(service, "assemble", forbidden)
     monkeypatch.setattr(service, "resolve", forbidden)
     replay = invoke(scenario)
@@ -248,7 +248,7 @@ def test_atomic_start_package_provenance_pin_and_replay(scenario, monkeypatch):
     assert (replay.session_id, replay.package_id) == (reply.session_id, reply.package_id)
     assert not hasattr(replay, "content")
     assert invoke(scenario, task_id=fixture.second_task_id).status == StartStatus.CONFLICT
-    assert state(scenario) == [1, 1, 1, 1, 2, baseline[-1]]
+    assert state(scenario) == [1, 1, 1, 1, 2, baseline[-1] + 1]
 
 
 @pytest.mark.parametrize("case", ["zero_agents", "multiple_agents", "disabled", "ambiguous"])
@@ -417,7 +417,7 @@ def test_overlapping_same_key_is_lookup_only(scenario, monkeypatch, outcome):
     staged, waiting, release = Barrier(), Barrier(), Barrier()
     original_write = service._write_start
     original_wait = service.start.wait_key
-    original_read = service.read_exact_source
+    original_read = service._read_exact_source_with_task
     original_selection = service.definitions.active_ids
     selections = []
     fresh_calls = []
@@ -446,7 +446,7 @@ def test_overlapping_same_key_is_lookup_only(scenario, monkeypatch, outcome):
     monkeypatch.setattr(service.definitions, "active_ids", select_agents)
     monkeypatch.setattr(service, "_write_start", paused_write)
     monkeypatch.setattr(service.start, "wait_key", observed_wait)
-    monkeypatch.setattr(service, "read_exact_source", fresh_read)
+    monkeypatch.setattr(service, "_read_exact_source_with_task", fresh_read)
     monkeypatch.setattr(service, "_clock", lambda: clock[0])
     with ThreadPoolExecutor(max_workers=2) as workers:
         winner = workers.submit(invoke, scenario)
@@ -476,7 +476,7 @@ def test_overlapping_same_key_is_lookup_only(scenario, monkeypatch, outcome):
         )
     assert fresh_calls == [1]
     assert selections == [1, 1]
-    expected = before if outcome == "rollback" else [1, 1, 1, 1, 2, before[-1]]
+    expected = before if outcome == "rollback" else [1, 1, 1, 1, 2, before[-1] + 1]
     assert state(scenario) == expected
 
 
@@ -585,10 +585,10 @@ def test_workspace_lock_and_existing_writer_interleavings(scenario, monkeypatch,
                 release.set()
         assert first.result(6).status == StartStatus.STARTED
         assert other.result(6) == (StartStatus.REFUSED if operation == "distinct_key" else None)
-    assert state(scenario) == [1, 1, 1, 1, 2, before[-1]]
+    assert state(scenario) == [1, 1, 1, 1, 2, before[-1] + 1]
 
 
-def test_synthetic_start_has_no_provider_or_event_dependency():
+def test_synthetic_start_has_no_provider_and_only_admitted_event_dependency():
     import ast
     from pathlib import Path
 
@@ -624,7 +624,11 @@ def test_synthetic_start_has_no_provider_or_event_dependency():
                 "uuid",
                 "app",
             }
-            and not any(word in path for word in ("adapter", "event_service", "execution"))
+            and not any(word in path for word in ("adapter", "execution"))
+            and (
+                path != "app.services.event_service"
+                or module == "services/runtime_start_service.py"
+            )
             for path in imported
             if path is not None
         )
