@@ -30,6 +30,7 @@ from app.models.runtime_start import (
     RuntimeStartIdempotency,
     RuntimeStartTransition,
 )
+from app.models.task import Task
 from app.repositories import agent_definition_repository as definitions
 from app.repositories import runtime_start_repository as start
 from app.repositories.synthetic_resolution_repository import resolve
@@ -38,7 +39,8 @@ from app.services.audit_actions import RUNTIME_SESSION_STARTED
 from app.services.audit_service import AuditService, validate_actor
 from app.services.context_assembly import assemble
 from app.services.context_package_service import create_package
-from app.services.context_source_reader import ContextSource, read_exact_source
+from app.services.context_source_reader import ContextSource, _read_exact_source_with_task
+from app.services.event_service import EventService
 from app.services.identity_service import IdentityService
 from app.services.runtime_contracts import (
     Selector,
@@ -157,7 +159,7 @@ def _fresh_start(
     selected = definitions.active_ids(session, workspace)
     if len(selected) != 1 or not definitions.lock_active(session, workspace, selected[0]):
         return StartReply(StartStatus.REFUSED)
-    source = read_exact_source(session, actor, task_id)
+    source, task = _read_exact_source_with_task(session, actor, task_id)
     if source.task_id != task_id or source.task_phase != "active":
         return StartReply(StartStatus.REFUSED)
     content, present = assemble(source)
@@ -172,7 +174,16 @@ def _fresh_start(
         return StartReply(StartStatus.REFUSED)
     _check_mutation_admissions(session, actor)
     return _write_start(
-        session, actor, selected[0], model, source, content, present, request_key, invocation_id
+        session,
+        actor,
+        selected[0],
+        model,
+        source,
+        task,
+        content,
+        present,
+        request_key,
+        invocation_id,
     )
 
 
@@ -182,6 +193,7 @@ def _write_start(
     agent_id: UUID,
     model: Selector,
     source: ContextSource,
+    task: Task,
     content: dict[str, object],
     present: tuple[str, ...],
     request_key: str,
@@ -248,6 +260,13 @@ def _write_start(
         content=audit_content,
         expected_workspace_id=workspace,
         actor_context=actor,
+    )
+    EventService.record(
+        session,
+        event_type="runtime_session.started",
+        subject=runtime,
+        task=task,
+        workspace_id=workspace,
     )
     now = _clock()
     start.add(

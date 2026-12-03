@@ -36,8 +36,10 @@ from app.models.runtime_conclusion import (
 from app.models.runtime_session import RuntimeSession
 from app.models.runtime_start import RuntimeStartTransition
 from app.repositories import runtime_conclusion_repository as persistence
+from app.repositories.context_source_repository import read_task
 from app.services.audit_actions import RUNTIME_SESSION_CONCLUDED
 from app.services.audit_service import AuditService
+from app.services.event_service import EventService
 from app.services.runtime_contracts import (
     HANDOFF_VERSION,
     TARGET,
@@ -252,6 +254,20 @@ def _conclude(
         },
         expected_workspace_id=actor.workspace_id,
         service_context=actor,
+    )
+    task = read_task(session, runtime.workspace_id, runtime.task_id)
+    if task is None:
+        raise AccessDeniedError()
+    EventService.record(
+        session,
+        event_type=(
+            "runtime_session.completed"
+            if runtime.disposition == "completed"
+            else "runtime_session.failed"
+        ),
+        subject=runtime,
+        task=task,
+        workspace_id=actor.workspace_id,
     )
     return disposition
 

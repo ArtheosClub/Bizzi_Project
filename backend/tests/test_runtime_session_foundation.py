@@ -155,7 +155,7 @@ def test_fk_preserves_references_on_delete(identity_db, session_targets, target_
     assert (row.task_id, row.agent_definition_id) == (task.id, agent.id)
 
 
-def test_runtime_session_access_stays_within_a24_a27_and_audit():
+def test_runtime_session_access_stays_within_a24_a27_a50_and_audit():
     from app.models.audit_record import SERVICE_ATTRIBUTION
 
     root = Path(__file__).resolve().parents[1] / "app"
@@ -173,6 +173,7 @@ def test_runtime_session_access_stays_within_a24_a27_and_audit():
             "models/runtime_session.py", "models/runtime_start.py",
             "repositories/runtime_start_repository.py", "services/runtime_start_service.py",
             "services/audit_actions.py", "services/audit_service.py",
+            "services/event_service.py",  # A-50 exact subject validation only.
             "models/runtime_conclusion.py", "repositories/runtime_conclusion_repository.py",
             "services/runtime_execution_service.py", "core/authorization.py",
             "repositories/result_repository.py", "services/runtime_result_service.py",

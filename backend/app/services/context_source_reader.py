@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.actor_context import ActorContext
 from app.core.errors import AccessDeniedError
+from app.models.task import Task
 from app.repositories.context_source_repository import lock_source, lock_task
 from app.services.audit_service import validate_actor
 
@@ -28,6 +29,13 @@ class ContextSource:
 
 
 def read_exact_source(session: Session, actor: ActorContext, task_id: UUID) -> ContextSource:
+    source, _ = _read_exact_source_with_task(session, actor, task_id)
+    return source
+
+
+def _read_exact_source_with_task(
+    session: Session, actor: ActorContext, task_id: UUID
+) -> tuple[ContextSource, Task]:
     task = lock_task(session, actor.workspace_id, task_id)
     if task is None or task.source_object_id is None:
         raise AccessDeniedError()
@@ -46,7 +54,7 @@ def read_exact_source(session: Session, actor: ActorContext, task_id: UUID) -> C
     statement = source.request_problem_statement
     if statement is None or not statement.strip():
         raise AccessDeniedError()
-    return ContextSource(
+    projection = ContextSource(
         task.id,
         task.phase,
         source.id,
@@ -59,3 +67,4 @@ def read_exact_source(session: Session, actor: ActorContext, task_id: UUID) -> C
         source.request_known_constraints,
         source.request_approval_required,
     )
+    return projection, task

@@ -84,14 +84,19 @@ def test_fresh_recording_preserves_task_and_handoff(executable):  # noqa: F811
             tuple(db.execute(select(Task.__table__).where(Task.id == data.task_id)).one())
             == task_before
         )
-        assert (
-            db.scalars(
-                select(DomainEvent.id).where(
-                    DomainEvent.workspace_id == data.actor.workspace_id,
-                )
-            ).all()
-            == events_before
-        )
+        emitted = db.scalars(
+            select(DomainEvent)
+            .where(
+                DomainEvent.workspace_id == data.actor.workspace_id,
+                DomainEvent.id.not_in(events_before),
+            )
+            .order_by(DomainEvent.sequence)
+        ).all()
+        assert [(row.event_type, row.subject_id) for row in emitted] == [
+            ("runtime_session.started", stored_session.id),
+            ("runtime_session.completed", stored_session.id),
+            ("result.produced", result.id),
+        ]
     replay = invoke(executable)
     assert replay.status == StartStatus.REPLAY and replay.result_id == result.id
     assert replay.result_state is None and [len(x) for x in observe(executable)] == [1, 1]
@@ -168,6 +173,14 @@ def test_two_recorders_race_on_named_constraint(executable, monkeypatch):  # noq
     assert outcomes[0].state == "recorded" and outcomes[0].result_id is not None
     assert sum(outcome._fresh is not None for outcome in outcomes) == 1
     assert [len(x) for x in observe(executable)] == [1, 1]
+    with sessions() as db:
+        events = db.scalars(
+            select(DomainEvent).where(
+                DomainEvent.workspace_id == data.actor.workspace_id,
+                DomainEvent.event_type == "result.produced",
+            )
+        ).all()
+        assert [row.subject_id for row in events] == [outcomes[0].result_id]
 
 
 def test_unrelated_integrity_failure_fails_closed(executable, monkeypatch):  # noqa: F811

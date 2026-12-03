@@ -22,8 +22,10 @@ from app.core.errors import AccessDeniedError
 from app.core.review_witness import _FreshResult, _issue
 from app.models.result import RESULT_FORMAT, RESULT_SOURCE_UNIQUE, Result
 from app.repositories import result_repository as store
+from app.repositories.context_source_repository import read_task
 from app.services.audit_actions import RESULT_RECORDED
 from app.services.audit_service import AuditService
+from app.services.event_service import EventService
 from app.services.runtime_contracts import HANDOFF_VERSION, digest, handoff
 
 log = logging.getLogger(__name__)
@@ -160,6 +162,16 @@ def _insert(db: Session, continuation: _Continuation, bound: _BoundHandoff) -> U
             "source_session_id": [None, str(result.source_session_id)],
             "content_sha256": [None, result.content_sha256],
         },
+    )
+    task = read_task(db, bound.actor.workspace_id, bound.task_id)
+    if task is None:
+        raise AccessDeniedError()
+    EventService.record(
+        db,
+        event_type="result.produced",
+        subject=result,
+        task=task,
+        workspace_id=bound.actor.workspace_id,
     )
     return result.id
 

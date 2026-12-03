@@ -79,7 +79,18 @@ def test_default_review_and_read_only_start_replay(executable):  # noqa: F811
         review = db.get(ResultReview, reply.review_id)
         result = db.get(Result, reply.result_id)
         (audit,) = _audit_rows(db, workspace)
-        assert _snapshot(db, workspace) == initial
+        tasks, _ = _snapshot(db, workspace)
+        assert tasks == initial[0]
+        events = db.scalars(
+            select(Event)
+            .where(Event.workspace_id == workspace, Event.id.not_in(initial[1]))
+            .order_by(Event.sequence)
+        ).all()
+        assert [(row.event_type, row.subject_id) for row in events] == [
+            ("runtime_session.started", reply.session_id),
+            ("runtime_session.completed", reply.session_id),
+            ("result.produced", reply.result_id),
+        ]
         assert db.get(RuntimeSession, reply.session_id).disposition == "completed"
         assert review.result_id == result.id and review.task_id == result.task_id
         assert review.workspace_id == result.workspace_id == workspace
