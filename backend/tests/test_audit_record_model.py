@@ -34,6 +34,7 @@ SUBJECT_COLUMNS = (
     "subject_context_package_id",
     "subject_result_id",
     "subject_result_review_id",
+    "subject_decision_id",
 )
 
 

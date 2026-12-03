@@ -18,6 +18,7 @@ entry is what keeps the import from being removed as unused by a linter.
 from app.models.agent_definition import AgentDefinition
 from app.models.audit_record import AuditRecord
 from app.models.context_package import ContextPackage
+from app.models.decision import Decision
 from app.models.enterprise_object import EnterpriseObject
 from app.models.event import Event
 from app.models.result import Result
@@ -36,6 +37,7 @@ from app.models.synthetic_catalog import (
     WorkspaceProviderConfiguration,
 )
 from app.models.task import Task
+from app.models.task_outcome import TaskOutcomeRecord
 from app.models.user import User
 from app.models.workspace import Workspace
 from app.models.workspace_membership import WorkspaceMembership
@@ -49,6 +51,7 @@ __all__ = [
     "AgentDefinition",
     "AuditRecord",
     "EnterpriseObject",
+    "Decision",
     "Event",
     "Result",
     "ResultReview",
@@ -59,6 +62,7 @@ __all__ = [
     "RuntimeStartIdempotency",
     "RuntimeStartTransition",
     "Task",
+    "TaskOutcomeRecord",
     "User",
     "Workspace",
     "WorkspaceMembership",

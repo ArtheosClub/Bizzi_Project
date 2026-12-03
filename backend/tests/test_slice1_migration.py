@@ -78,7 +78,7 @@ def test_downgrade_refuses_nonempty_slice(identity_db, owner_graph, occupied):
     with pytest.raises(DBAPIError, match="would discard slice state"):
         with connection.begin_nested():
             migrate_slice1(connection)
-    assert MigrationContext.configure(connection).get_current_heads() == ("wp28_02",)
+    assert MigrationContext.configure(connection).get_current_heads() == ("wp29_01",)
     assert (
         connection.execute(text(f"SELECT id FROM {table} WHERE id=:id"), {"id": row}).scalar_one()
         == row

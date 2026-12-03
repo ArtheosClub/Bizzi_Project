@@ -207,6 +207,7 @@ def _write_start(
     if eligible and invocation_id is None:
         return StartReply(StartStatus.REFUSED)
     binding = invocation_id if eligible else None
+    attempt_seq = start.latest_attempt_seq(session, workspace, source.task_id) + 1
     package_id = create_package(session, actor, source, content, present)
     runtime = RuntimeSession(
         workspace_id=workspace,
@@ -222,6 +223,8 @@ def _write_start(
             workspace_id=workspace,
             session_id=runtime.id,
             package_id=package_id,
+            task_id=runtime.task_id,
+            task_attempt_seq=attempt_seq,
             to_phase="running",
             reason="human_requested_start",
             request_id=actor.request_id,

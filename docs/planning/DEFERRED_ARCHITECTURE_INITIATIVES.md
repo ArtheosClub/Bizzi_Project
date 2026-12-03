@@ -246,3 +246,13 @@ lookup on the admitted resolution branches. The committed Result is preserved.
 
 Owner: ADW-05/WP28→WP29. Reopen at the earlier of demonstrated recovery need
 or any non-test use. Р-103, packet AO, A-40.
+
+## D-27 — Bounded single-owner Decision eligibility
+
+Slice 3b authorizes the current Workspace owner to decide, including for a
+run they requested. The comparison uses the persisted start requester.
+Replays require the same current eligible membership row. This policy is
+confined to the synthetic venue.
+
+Owner: ADW-03/WP29. Reopen when a second eligible role exists or before any
+non-test use, whichever comes first. Р-97(a), Р-109, packet AQ, A-47.

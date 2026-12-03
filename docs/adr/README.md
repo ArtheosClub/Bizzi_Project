@@ -76,3 +76,5 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0026 addendum 2](0026-addendum-2-review-audit-attribution.md) | Total attribution check for Review audit | Accepted |
 | [0028](0028-bounded-result-review-validator.md) | Bounded synthetic Result validator and exact grant | Accepted |
 | [0029](0029-result-review-audit-subject.md) | Explicit Result Review audit subject | Accepted |
+| [0030](0030-bounded-human-decision-and-task-outcome.md) | Bounded human Decision and Task outcome | Accepted |
+| [0031](0031-decision-audit-subject.md) | Explicit Decision audit subject and human action pairs | Accepted |

@@ -20,6 +20,12 @@ MATRIX = {
     },
     "app.services.runtime_start_service": {"app.services.runtime_execution_service"},
     "app.services.runtime_execution_service": set(),
+    "app.services.decision_service": set(),
+    "app.services.task_outcome_service": {"app.services.decision_service"},
+    "app.repositories.decision_repository": {
+        "app.services.decision_service", "app.services.task_outcome_service",
+        "app.services.audit_service",
+    },
     "app.services.runtime_review_service": {"app.services.runtime_execution_service"},
     "app.core.review_witness": {
         "app.services.runtime_result_service", "app.services.runtime_review_service",
@@ -32,10 +38,14 @@ MATRIX = {
         "app.services.runtime_result_service", "app.services.audit_service",
     },
     "app.repositories.runtime_conclusion_repository": {"app.services.runtime_execution_service"},
-    "app.repositories.runtime_start_repository": {"app.services.runtime_start_service"},
+    "app.repositories.runtime_start_repository": {
+        "app.services.runtime_start_service", "app.services.decision_service",
+    },
     "app.repositories.context_package_repository": {"app.services.context_package_service"},
     "app.repositories.synthetic_resolution_repository": {"app.services.runtime_start_service"},
-    "app.repositories.context_source_repository": {"app.services.context_source_reader"},
+    "app.repositories.context_source_repository": {
+        "app.services.context_source_reader", "app.services.decision_service",
+    },
     "app.services.context_package_service": {"app.services.runtime_start_service"},
     "app.services.context_source_reader": {
         "app.services.context_package_service",
@@ -350,3 +360,22 @@ def test_review_write_and_witness_issuer_are_confined():
     source = (APP / "repositories/result_review_repository.py").read_text()
     functions = {node.name for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
     assert functions == {"source", "source_facts", "find", "add"}
+
+
+def test_decision_and_task_history_have_only_admitted_write_paths():
+    writes = []
+    for path in sorted(APP.rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
+                if node.attr == "phase" and isinstance(node.value, ast.Name):
+                    if node.value.id == "task":
+                        writes.append(path.relative_to(APP).as_posix())
+    assert writes == ["services/task_outcome_service.py"]
+    module = APP / "repositories/decision_repository.py"
+    tree = ast.parse(module.read_text())
+    functions = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+    assert functions == {
+        "find_key", "for_result", "decision", "outcome_for_decision", "task", "history",
+        "basis", "attempts", "add",
+    }

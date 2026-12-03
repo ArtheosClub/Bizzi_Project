@@ -69,6 +69,19 @@ flowchart TB
     review --> audit
     audit --> reviewRepo
     reviewRepo --> db
+    decide["Synthetic human Decision service / transaction owner"]
+    outcome["Task outcome service / separate human act"]
+    decisionRepo["Scoped Decision, lineage and outcome repository"]
+    tests --> decide
+    decide -->|fresh owner and exact grants| authorization
+    decide --> decisionRepo
+    decide --> outcome
+    decide --> audit
+    outcome --> authorization
+    outcome --> decisionRepo
+    outcome --> audit
+    audit --> decisionRepo
+    decisionRepo --> db
     writer --> conclusionRepo
     writer --> audit
     conclusionRepo --> db
@@ -133,6 +146,7 @@ flowchart TB
 | Runtime continuation | One-use synthetic dispatch and audited WP21 conclusion | Test-only, no endpoint or provider call |
 | Result | Independent WP28 transaction after completed conclusion | Atomic α audit and scoped S4d ID. Confirmed fresh insert can issue one private Review witness. |
 | Review | Separate synthetic ν transaction after confirmed fresh Result commit | Atomic typed audit. No mutation of Result, Task or session. No Event or Decision. D-28 recovery deferred. |
+| Decision and Task outcome | One test-only human request, two owning acts in one transaction | Passing reviewed Result, R8/R10, exact effects, separate audits and bounded replay. No Event or endpoint. |
 | ContextPackage | Exact-source assembly, audited create-only package | No independent writer or package content on replay |
 | E1 resolution | One synthetic catalog/configuration path | Workspace-gated; global identities under ADR-0023 |
 | RuntimeEvent | A-17 Task Event on intake; disabled for P1 start and package | Explicit A-22/A-24 no-emission dispositions |
@@ -193,3 +207,5 @@ SHA-256 `0e04a7ac047aca46f88084520b947daffb47c2b26ea7838827d962524ac6ec29`. This
 - Slice 2b: [ADR-0025 addendum](../adr/0025-addendum-wp28-result-grant.md), [ADR-0026 addendum](../adr/0026-addendum-result-audit-attribution.md), [ADR-0027](../adr/0027-result-audit-subject.md) and packet AL in the [WP plan](../../50_IMPLEMENTATION/MVP_WORK_PACKAGE_PLAN.md).
 
 - Slice 3a: [ADR-0028](../adr/0028-bounded-result-review-validator.md) and [ADR-0029](../adr/0029-result-review-audit-subject.md).
+
+- Slice 3b: [ADR-0030](../adr/0030-bounded-human-decision-and-task-outcome.md) and [ADR-0031](../adr/0031-decision-audit-subject.md).
