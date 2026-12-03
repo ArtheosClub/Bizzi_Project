@@ -31,7 +31,7 @@ flowchart TB
     task["TaskService / create; bounded A-20 R9"]
     er["enterprise_object_repository"]
     tr["task_repository / add only"]
-    audit["AuditService / human and typed conclusion attribution"]
+    audit["AuditService / human and typed service attribution"]
     bootstrap["Bootstrap service / own new User, Workspace, Membership"]
     baudit["AuditService / separate bootstrap operation"]
     db["guarded SQLAlchemy Session / PostgreSQL"]
@@ -61,6 +61,14 @@ flowchart TB
     record --> resultRepo
     record --> audit
     resultRepo --> db
+    review["Synthetic Review writer / separate ν transaction"]
+    reviewRepo["Scoped immutable Review repository"]
+    run -->|after confirmed fresh Result commit| review
+    review --> authorization
+    review --> reviewRepo
+    review --> audit
+    audit --> reviewRepo
+    reviewRepo --> db
     writer --> conclusionRepo
     writer --> audit
     conclusionRepo --> db
@@ -123,7 +131,8 @@ flowchart TB
 | AgentDefinition | WP24 exact-one active selection and A-19 test-only creation | Shared Workspace mutex, revalidate at commit |
 | P1 start | Internal synthetic service, one transaction and scoped replay | Executable fixtures bind the confirmed invocation |
 | Runtime continuation | One-use synthetic dispatch and audited WP21 conclusion | Test-only, no endpoint or provider call |
-| Result | Independent WP28 transaction after completed conclusion | Atomic α audit, scoped S4d ID; no recovery, validation or Decision |
+| Result | Independent WP28 transaction after completed conclusion | Atomic α audit and scoped S4d ID. Confirmed fresh insert can issue one private Review witness. |
+| Review | Separate synthetic ν transaction after confirmed fresh Result commit | Atomic typed audit. No mutation of Result, Task or session. No Event or Decision. D-28 recovery deferred. |
 | ContextPackage | Exact-source assembly, audited create-only package | No independent writer or package content on replay |
 | E1 resolution | One synthetic catalog/configuration path | Workspace-gated; global identities under ADR-0023 |
 | RuntimeEvent | A-17 Task Event on intake; disabled for P1 start and package | Explicit A-22/A-24 no-emission dispositions |
@@ -182,3 +191,5 @@ SHA-256 `0e04a7ac047aca46f88084520b947daffb47c2b26ea7838827d962524ac6ec29`. This
 - Slice 2a: [ADR-0023 addendum](../adr/0023-addendum-executable-synthetic-e1.md), [ADR-0025](../adr/0025-bounded-runtime-alpha-and-exact-grants.md), [ADR-0026](../adr/0026-runtime-conclusion-audit-service-attribution.md) and the AI/AJ approval records in the [WP plan](../../50_IMPLEMENTATION/MVP_WORK_PACKAGE_PLAN.md).
 
 - Slice 2b: [ADR-0025 addendum](../adr/0025-addendum-wp28-result-grant.md), [ADR-0026 addendum](../adr/0026-addendum-result-audit-attribution.md), [ADR-0027](../adr/0027-result-audit-subject.md) and packet AL in the [WP plan](../../50_IMPLEMENTATION/MVP_WORK_PACKAGE_PLAN.md).
+
+- Slice 3a: [ADR-0028](../adr/0028-bounded-result-review-validator.md) and [ADR-0029](../adr/0029-result-review-audit-subject.md).

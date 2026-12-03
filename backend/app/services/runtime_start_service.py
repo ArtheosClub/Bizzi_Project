@@ -75,6 +75,9 @@ class StartReply:
     dispatch_invocation_id: UUID | None = None
     result_id: UUID | None = None
     result_state: str | None = None
+    review_state: str = "not_attempted"
+    review_id: UUID | None = None
+    review_outcome: str | None = None
     _workspace_id: UUID | None = field(default=None, repr=False, compare=False)
 
 

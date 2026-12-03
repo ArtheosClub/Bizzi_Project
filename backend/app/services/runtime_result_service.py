@@ -1,7 +1,7 @@
 """Synthetic WP28 writer, callable by the confirmed WP27 continuation only."""
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from threading import Lock
 from uuid import UUID, uuid4
@@ -19,6 +19,7 @@ from app.core.authorization import (
     AuthorizationService,
 )
 from app.core.errors import AccessDeniedError
+from app.core.review_witness import _FreshResult, _issue
 from app.models.result import RESULT_FORMAT, RESULT_SOURCE_UNIQUE, Result
 from app.repositories import result_repository as store
 from app.services.audit_actions import RESULT_RECORDED
@@ -38,6 +39,7 @@ class ResultState(StrEnum):
 class RecordingOutcome:
     state: ResultState
     result_id: UUID | None = None
+    _fresh: _FreshResult | None = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True, eq=False, slots=True, weakref_slot=True)
@@ -215,4 +217,8 @@ def _record_result(
             if observed.state == ResultState.RECORDED:
                 return observed
         return RecordingOutcome(ResultState.ABSENT)
-    return RecordingOutcome(ResultState.RECORDED, result_id)
+    return RecordingOutcome(
+        ResultState.RECORDED,
+        result_id,
+        _issue(result_id, continuation.workspace_id, continuation.invocation_id),
+    )

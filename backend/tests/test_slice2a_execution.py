@@ -15,6 +15,7 @@ from app.models import (
     Model,
     Provider,
     Result,
+    ResultReview,
     RuntimeConclusionIdempotency,
     RuntimeConclusionTransition,
     RuntimeOutputHandoff,
@@ -46,6 +47,7 @@ def executable(scenario):  # noqa: F811
     finally:
         with sessions.begin() as db:
             for table in (
+                ResultReview,
                 Result,
                 RuntimeOutputHandoff,
                 RuntimeConclusionIdempotency,
@@ -182,6 +184,7 @@ def test_running_contender(executable, monkeypatch, same_key):
             assert entered.wait(timeout=10)
             competitor = invoke(executable, "v2" if same_key else "other")
             assert competitor.status == (StartStatus.REPLAY if same_key else StartStatus.REFUSED)
+            assert competitor.review_state == "not_attempted" and competitor.review_id is None
             assert counts(executable) == (1, 1, 1, 0, 0, 1)
         finally:
             leave.set()
@@ -261,6 +264,7 @@ def test_fresh_no_call_and_legacy_replay(scenario, monkeypatch):  # noqa: F811
     monkeypatch.setattr(runner, "_DispatchCapability", forbidden)
     fresh = invoke(scenario)
     assert fresh.status == StartStatus.STARTED and fresh.dispatch_invocation_id is None
+    assert fresh.review_state == "not_attempted" and fresh.review_id is None
     _, sessions, _, _, _ = scenario
     with sessions.begin() as db:
         db.execute(
@@ -294,6 +298,7 @@ def test_failed_disposition(executable, monkeypatch, case):
     monkeypatch.setattr(runner, "_respond", fail)
     reply = invoke(executable)
     assert reply.disposition == "failed"
+    assert reply.review_state == "not_attempted" and reply.review_id is None
     _, sessions, _, _, _ = executable
     with sessions() as db:
         assert db.scalar(select(RuntimeConclusionTransition.reason)) == case

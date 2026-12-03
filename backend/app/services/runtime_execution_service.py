@@ -47,6 +47,7 @@ from app.services.runtime_contracts import (
     project,
 )
 from app.services.runtime_result_service import _continue_after_commit, _record_result
+from app.services.runtime_review_service import _review_result
 from app.services.runtime_start_service import StartReply, StartStatus, _start_attempt
 
 log = logging.getLogger(__name__)
@@ -111,13 +112,13 @@ def _respond(envelope: dict[str, object]) -> tuple[tuple[str, ...] | None, dict[
     """Pure deterministic fixture. No configuration, network, or external effects."""
     return TARGET, {
         "normalized_problem_statement": envelope["problem_statement"],
-        "observed_symptoms": [],
+        "observed_symptoms": [str(envelope["problem_statement"])[:500]],
         "likely_root_cause": "Synthetic fixture: cause unverified",
         "proposed_future_state": "Validate process inputs against the recorded request",
         "recommended_first_action": "Review the captured problem statement",
         "expected_benefit": "A reproducible, traceable assessment",
-        "assumptions": [],
-        "risks_and_dependencies": [],
+        "assumptions": ["The captured problem statement is the available evidence"],
+        "risks_and_dependencies": ["The synthetic run has no independent process observations"],
         "confidence": "low",
         "approval_required": True,
     }
@@ -369,4 +370,10 @@ def start_and_execute(
         return completed
     continuation = _continue_after_commit(started._workspace_id, started.session_id)
     outcome = _record_result(sessions, continuation)
-    return replace(completed, result_id=outcome.result_id, result_state=outcome.state)
+    recorded = replace(completed, result_id=outcome.result_id, result_state=outcome.state)
+    if outcome._fresh is None:
+        return recorded
+    review = _review_result(sessions, outcome._fresh)
+    return replace(
+        recorded, review_state=review.state, review_id=review.id, review_outcome=review.outcome
+    )

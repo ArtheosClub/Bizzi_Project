@@ -33,6 +33,7 @@ SUBJECT_COLUMNS = (
     "subject_runtime_session_id",
     "subject_context_package_id",
     "subject_result_id",
+    "subject_result_review_id",
 )
 
 

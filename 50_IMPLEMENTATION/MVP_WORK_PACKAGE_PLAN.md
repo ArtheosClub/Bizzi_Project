@@ -1233,6 +1233,29 @@ Provider/model remain OPEN. WP statuses, dependencies, deliverables, acceptance 
 
 Future fixture shapes must be explicitly test-only: they are not an approved canonical envelope or WP26 adapter interface. Product reuse requires an ACR. A separate implementation/admission scope must locate the stub in test-only code outside product runtime paths, bind exact fixtures and authorize any technical evidence. No run quota is granted here.
 
+
+### Amendment approval records A-36–A-41 and bounded Result Review (packet AO)
+
+Owner answer «98-104да», 2026-12-03, 11:14 Europe/Sofia. Receipt SHA-256
+`7c01479908ecdd9bbdea58e9f54401ca1a75131bd6fbfa81a7df5059e3cea191`,
+verified Q-295. Approved scope rev3 SHA-256
+`92a0f4d7a5e11b0e534d86a268adbf00ba00745d427645e4acec294946e0f553`,
+Q-292 APPROVE. The existing WP dependency graph is unchanged.
+
+| Amendment | Scope | Owner approval |
+|---|---|---|
+| A-36 | WP28→WP29 validation seam | Р-98/Р-102, one immutable Review per exact Result and the four predicates of `bizzi-review/1`. |
+| A-37 | WP17 / ADW-02/03/05 | Р-99/Р-100, separate ν and deny-by-default `result.review`. [ADR-0028](../docs/adr/0028-bounded-result-review-validator.md). |
+| A-38 | WP19 / ADW-07 | Р-101, typed Review subject, atomic audit and total attribution. [ADR-0029](../docs/adr/0029-result-review-audit-subject.md), [ADR-0026 addendum 2](../docs/adr/0026-addendum-2-review-audit-attribution.md). |
+| A-39 | WP27/WP28 continuation | Р-103, one guarded post-commit Review transaction and scoped read-only resolution on two branches. |
+| A-40 | ADW-05/WP28→WP29 | Р-103, defer W4 recovery as [D-28](../docs/planning/DEFERRED_ARCHITECTURE_INITIATIVES.md#d-28--w4-review-recovery-after-fresh-result-commit). |
+| A-41 | WP28 writer and synthetic responder | Р-100/Р-104, confirmed fresh Result witness and bounded prospective fixture change. |
+
+Р-104 authorizes one PR with migration `wp28_02` and the rev3 checks.
+P5 applies before SQL in the writer and resolver. No human Decision, Task
+outcome, Event, recovery, endpoint or real-provider scope. Record L and merge
+require separate permission.
+
 ## Gate E — MVP Completion
 
 | ID | Title | Priority | Depends On | Blocks | Deliverable / Acceptance Criteria |
