@@ -114,8 +114,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
 import app.repositories.result_repository as result_repository
+import app.repositories.result_review_repository as result_review_repository
 from app.core.actor_context import ActorContext, ServiceActorContext
-from app.core.authorization import AuthorizationService
+from app.core.authorization import AuthorizationService, ReviewBinding
 from app.core.preproduction_guard import require_session
 from app.db.base import Base
 from app.models.agent_definition import AgentDefinition
@@ -123,6 +124,7 @@ from app.models.audit_record import AuditRecord
 from app.models.context_package import ContextPackage
 from app.models.enterprise_object import EnterpriseObject
 from app.models.result import Result
+from app.models.result_review import ResultReview
 from app.models.runtime_session import RuntimeSession
 from app.models.runtime_start import RuntimeStartTransition
 from app.models.task import Task
@@ -135,10 +137,12 @@ from app.services.audit_actions import (
     BOOTSTRAP_ACTIONS,
     MEMBERSHIP_BOOTSTRAP_CREATED,
     RESULT_RECORDED,
+    RESULT_REVIEW_RECORDED,
     RUNTIME_SESSION_CONCLUDED,
     USER_BOOTSTRAP_CREATED,
     WORKSPACE_BOOTSTRAP_CREATED,
 )
+from app.services.runtime_contracts import digest, is_executable
 
 #: Which `subject_*` column carries each authorized subject kind's
 #: canonical identity. The callable kinds are restricted by A-11 and A-19. Its key
@@ -153,6 +157,7 @@ SUBJECT_COLUMNS: Final[Mapping[type, str]] = MappingProxyType(
         ContextPackage: "subject_context_package_id",
         RuntimeSession: "subject_runtime_session_id",
         Result: "subject_result_id",
+        ResultReview: "subject_result_review_id",
     }
 )
 
@@ -210,6 +215,7 @@ class AuditService:
         expected_workspace_id: uuid.UUID | None = None,
         actor_context: ActorContext | None = None,
         service_context: ServiceActorContext | None = None,
+        review_binding: ReviewBinding | None = None,
     ) -> None:
         """Record one audited mutation in the caller's open transaction.
 
@@ -252,7 +258,16 @@ class AuditService:
         #    membership test: a non-string action (unhashable, e.g. a list
         #    or dict) must not reach `in` and raise TypeError there,
         #    which is reserved for check 1 alone.
-        if action in (RUNTIME_SESSION_CONCLUDED, RESULT_RECORDED):
+        if action == RESULT_REVIEW_RECORDED:
+            if (
+                subject_type is not ResultReview
+                or actor_context is not None
+                or service_context is None
+                or review_binding is None
+            ):
+                raise ValueError("Review audit requires its exact service attribution")
+            require_session(session)
+        elif action in (RUNTIME_SESSION_CONCLUDED, RESULT_RECORDED):
             expected_type = RuntimeSession if action == RUNTIME_SESSION_CONCLUDED else Result
             if (
                 subject_type is not expected_type
@@ -334,6 +349,43 @@ class AuditService:
             if type(actor_context) is not ActorContext:
                 raise ValueError("ordinary audit requires actor attribution")
             validate_actor(session, actor_context, workspace_id)
+        elif isinstance(subject, ResultReview):
+            if review_binding is None or expected_workspace_id is None:
+                raise ValueError("Review audit requires a bound invocation and Workspace")
+            with session.no_autoflush:
+                persisted = result_review_repository.find(session, workspace_id, subject.result_id)
+                result = result_review_repository.source(
+                    session, workspace_id, subject.result_id, lock=False
+                )
+                review_facts = (
+                    None if result is None
+                    else result_review_repository.source_facts(session, result)
+                )
+            if (
+                persisted is not subject
+                or state.identity != (subject_id,)
+                or result is None
+                or review_facts is None
+                or result.task_id != subject.task_id
+                or result.content_sha256 != subject.result_content_sha256
+                or digest(result.content) != result.content_sha256
+                or subject.review_invocation_id != service_context.invocation_id
+                or subject.validator_principal != service_context.principal
+                or subject.validator_origin != service_context.origin
+                or subject.authority_basis != service_context.authority_basis
+                or detached_content != {
+                    "review_id": [None, str(subject_id)],
+                    "result_id": [None, str(subject.result_id)],
+                    "outcome": [None, subject.outcome],
+                    "result_content_sha256": [None, subject.result_content_sha256],
+                }
+            ):
+                raise ValueError("Review audit requires the exact persisted fact and validator")
+            AuthorizationService().assert_result_review(
+                service_context, review_binding, result_id=result.id, workspace_id=workspace_id,
+                recording_invocation_id=result.recording_invocation_id,
+                synthetic_target=is_executable(review_facts[0].e1_pin),
+            )
         elif isinstance(subject, Result):
             if detached_content != {
                 "result_id": [None, str(subject_id)],

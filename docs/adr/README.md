@@ -73,3 +73,6 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0025 addendum](0025-addendum-wp28-result-grant.md) | Exact WP28 Result grant and S4d replay | Accepted |
 | [0026 addendum](0026-addendum-result-audit-attribution.md) | Total attribution check for Result audit | Accepted |
 | [0027](0027-result-audit-subject.md) | Explicit Result audit subject | Accepted |
+| [0026 addendum 2](0026-addendum-2-review-audit-attribution.md) | Total attribution check for Review audit | Accepted |
+| [0028](0028-bounded-result-review-validator.md) | Bounded synthetic Result validator and exact grant | Accepted |
+| [0029](0029-result-review-audit-subject.md) | Explicit Result Review audit subject | Accepted |

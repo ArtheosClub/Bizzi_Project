@@ -21,6 +21,7 @@ from app.models.context_package import ContextPackage
 from app.models.enterprise_object import EnterpriseObject
 from app.models.event import Event
 from app.models.result import Result
+from app.models.result_review import ResultReview
 from app.models.runtime_conclusion import (
     RuntimeConclusionIdempotency,
     RuntimeConclusionTransition,
@@ -50,6 +51,7 @@ __all__ = [
     "EnterpriseObject",
     "Event",
     "Result",
+    "ResultReview",
     "RuntimeConclusionIdempotency",
     "RuntimeConclusionTransition",
     "RuntimeOutputHandoff",

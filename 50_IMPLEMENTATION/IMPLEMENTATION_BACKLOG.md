@@ -1022,6 +1022,11 @@ ADW-05 Stage 1 decides C7 semantically (configuration pinned at start, observed 
 
 ADW-05 Stage 1: one immutable Result per completed session, recorded separately and idempotently from the durable hand-off by the α service Actor once admitted; needs a fixed Result identity and its own D5/Q2-ST audit-subject authority and admitted action (chapter §§6, 9). This note admits nothing: see the cumulative admission gates in `00_ARCHITECTURE/05_RUNTIME/AGENT_RUNTIME.md` §5 (table) and §6 (B3-6). ADW-05 Stage 1 decisions Р-36 to Р-40 (2026-11-29/30); provenance in `00_ARCHITECTURE/05_RUNTIME/ADW_05_DECISION_REGISTER.md`.
 
+**Slice 3a (AO):** A-36–A-41 admit one deterministic Review after confirmed
+fresh Result recording. The Review preserves the Result and Task. D-28 defers
+W4 recovery. WP29 human Decision, Events, and full validation remain outside
+this bounded synthetic slice.
+
 ## WP29 — Human Approval Flow 🟡
 
 - **Goal**: approver can approve, reject, or request rework.

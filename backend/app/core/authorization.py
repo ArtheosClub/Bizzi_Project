@@ -4,6 +4,7 @@ IdentityService obtains fresh persisted facts. The policy never trusts a
 client-supplied Workspace or role; request context alone is insufficient.
 """
 
+from dataclasses import dataclass
 from uuid import UUID
 
 from app.core.actor_context import ActorContext, ServiceActorContext
@@ -12,6 +13,17 @@ from app.core.errors import AccessDeniedError
 ALPHA_PRINCIPAL = "platform_runtime_alpha"
 RUNNER_ORIGIN = "trusted_runtime_runner"
 CONCLUSION_BASIS = "adw05_b3_7"
+REVIEW_PRINCIPAL = "platform_review_validator"
+REVIEW_ORIGIN = "trusted_review_validator"
+REVIEW_BASIS = "adw05_b3_9"
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewBinding:
+    result_id: UUID
+    workspace_id: UUID
+    recording_invocation_id: UUID
+    review_invocation_id: UUID
 
 
 class AuthorizationService:
@@ -61,6 +73,31 @@ class AuthorizationService:
             or context.invocation_id != invocation_id
             or phase != "concluded"
             or disposition != "completed"
+        ):
+            raise AccessDeniedError()
+
+    def assert_result_review(
+        self,
+        context: ServiceActorContext,
+        binding: ReviewBinding,
+        *,
+        result_id: UUID,
+        workspace_id: UUID,
+        recording_invocation_id: UUID,
+        synthetic_target: bool,
+    ) -> None:
+        if (
+            type(context) is not ServiceActorContext
+            or context.principal != REVIEW_PRINCIPAL
+            or context.origin != REVIEW_ORIGIN
+            or context.authority_basis != REVIEW_BASIS
+            or context.workspace_id != workspace_id
+            or binding.workspace_id != workspace_id
+            or binding.result_id != result_id
+            or binding.recording_invocation_id != recording_invocation_id
+            or context.invocation_id != binding.review_invocation_id
+            or context.invocation_id == recording_invocation_id
+            or not synthetic_target
         ):
             raise AccessDeniedError()
 

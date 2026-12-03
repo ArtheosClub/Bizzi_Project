@@ -13,6 +13,7 @@ from app.core.errors import AccessDeniedError
 from app.models import (
     AuditRecord,
     Result,
+    ResultReview,
     RuntimeOutputHandoff,
     RuntimeSession,
     RuntimeStartIdempotency,
@@ -26,7 +27,7 @@ from app.services import runtime_start_service as start_service
 from app.services.audit_service import AuditService
 from app.services.runtime_contracts import digest
 from app.services.runtime_start_service import StartStatus
-from tests.slice1_migration import migrate_slice2b
+from tests.slice1_migration import migrate_slice2b, migrate_slice3a
 from tests.test_slice1_runtime_start import TOKEN, scenario  # noqa: F401
 from tests.test_slice2a_execution import executable, invoke  # noqa: F401
 
@@ -104,7 +105,8 @@ def test_writer_replay_and_conflict(executable):  # noqa: F811
             sessions, writer._Continuation(data.actor.workspace_id, reply.session_id, uuid4())
         )
     proof = writer._continue_after_commit(data.actor.workspace_id, reply.session_id)
-    assert writer._record_result(sessions, proof).result_id == reply.result_id
+    replay = writer._record_result(sessions, proof)
+    assert replay.result_id == reply.result_id and replay._fresh is None
     with pytest.raises(AccessDeniedError):
         writer._record_result(sessions, proof)
     with sessions.begin() as db:
@@ -164,6 +166,7 @@ def test_two_recorders_race_on_named_constraint(executable, monkeypatch):  # noq
         outcomes = list(pool.map(lambda proof: record(sessions, proof), proofs))
     assert outcomes[0] == outcomes[1]
     assert outcomes[0].state == "recorded" and outcomes[0].result_id is not None
+    assert sum(outcome._fresh is not None for outcome in outcomes) == 1
     assert [len(x) for x in observe(executable)] == [1, 1]
 
 
@@ -200,6 +203,7 @@ def test_verified_rollback_and_new_start_after_w3(executable, monkeypatch):  # n
     absent = invoke(executable)
     assert absent.disposition == "completed" and absent.result_state == "absent"
     assert absent.result_id is None and observe(executable) == ([], [])
+    assert absent.review_state == "not_attempted" and absent.review_id is None
     replay = invoke(executable)
     assert replay.status == StartStatus.REPLAY and replay.result_id is None
     assert observe(executable) == ([], [])
@@ -228,6 +232,7 @@ def test_lost_ack_after_actual_result_commit(executable, monkeypatch, lookup_fai
     monkeypatch.setattr(writer, "_read_bound", lookup)
     reply = invoke(executable)
     assert reply.result_state == ("unknown" if lookup_fails else "recorded")
+    assert reply.review_state == "not_attempted" and reply.review_id is None
     replay = invoke(executable)
     assert replay.result_id is not None and [len(x) for x in observe(executable)] == [1, 1]
     assert reply.result_id == (None if lookup_fails else replay.result_id)
@@ -363,6 +368,10 @@ def test_downgrade_refuses_result_or_its_audit(executable):  # noqa: F811
     reply = invoke(executable)
     _, sessions, _, _, _ = executable
     with sessions.begin() as db:
+        db.execute(
+            delete(AuditRecord).where(AuditRecord.subject_result_review_id == reply.review_id)
+        )
+        db.execute(delete(ResultReview).where(ResultReview.id == reply.review_id))
         for remove in (None, Result):
             if remove is not None:
                 db.execute(delete(remove).where(remove.id == reply.result_id))
@@ -512,6 +521,7 @@ def test_real_v1_rows_replay_after_wp28_upgrade(scenario):  # noqa: F811
         )
         migrate_slice2a(conn, upgrade=True)
         migrate_slice2b(conn, upgrade=True)
+        migrate_slice3a(conn, upgrade=True)
     reply = invoke(scenario, "v1-key")
     assert reply.status == StartStatus.REPLAY and reply.session_id == ids["sid"]
     assert reply.result_id is None and reply.dispatch_invocation_id is None
@@ -632,6 +642,7 @@ def test_exact_result_audit_subject_validation(executable):  # noqa: F811
         db.rollback()
     with sessions.begin() as db:
         result = db.get(Result, reply.result_id)
+        db.execute(delete(ResultReview).where(ResultReview.result_id == result.id))
         db.execute(
             delete(Result)
             .where(Result.id == reply.result_id)

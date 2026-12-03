@@ -20,6 +20,13 @@ MATRIX = {
     },
     "app.services.runtime_start_service": {"app.services.runtime_execution_service"},
     "app.services.runtime_execution_service": set(),
+    "app.services.runtime_review_service": {"app.services.runtime_execution_service"},
+    "app.core.review_witness": {
+        "app.services.runtime_result_service", "app.services.runtime_review_service",
+    },
+    "app.repositories.result_review_repository": {
+        "app.services.runtime_review_service", "app.services.audit_service",
+    },
     "app.services.runtime_result_service": {"app.services.runtime_execution_service"},
     "app.repositories.result_repository": {
         "app.services.runtime_result_service", "app.services.audit_service",
@@ -326,3 +333,20 @@ def test_a20_guards_link_creation_and_proof_construction():
         "claim": ["services/task_service.py"],
     }
     assert imported == [("FreshBusinessRequest", None)]
+
+
+def test_review_write_and_witness_issuer_are_confined():
+    calls = {"_issue": [], "_review_result": []}
+    for path in sorted(APP.rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                if node.func.id in calls:
+                    calls[node.func.id].append(path.relative_to(APP).as_posix())
+    assert calls == {
+        "_issue": ["services/runtime_result_service.py"],
+        "_review_result": ["services/runtime_execution_service.py"],
+    }
+    source = (APP / "repositories/result_review_repository.py").read_text()
+    functions = {node.name for node in ast.parse(source).body if isinstance(node, ast.FunctionDef)}
+    assert functions == {"source", "source_facts", "find", "add"}
