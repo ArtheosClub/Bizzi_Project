@@ -46,6 +46,7 @@ MATRIX = {
     "app.repositories.context_source_repository": {
         "app.services.context_source_reader", "app.services.decision_service",
         "app.services.runtime_execution_service", "app.services.runtime_result_service",
+        "app.services.runtime_review_service",
     },
     "app.services.context_package_service": {"app.services.runtime_start_service"},
     "app.services.context_source_reader": {
@@ -70,6 +71,8 @@ MATRIX = {
         "app.services.runtime_execution_service",
         "app.services.runtime_result_service",
         "app.services.task_outcome_service",
+        "app.services.runtime_review_service",
+        "app.services.decision_service",
     },
     "app.repositories.event_repository": {"app.services.event_service"},
     "app.repositories.task_repository": {"app.services.task_service"},

@@ -1,7 +1,7 @@
 # C3 — current bounded synthetic backend components
 
 Baseline before slice 2b: 3539e32a02ff89349f3c70e2e47c3b549551a7fa.
-This view includes the A-50/A-51 synthetic slice 4a Event paths.
+This view includes the A-50–A-53 synthetic Event paths through slice 4b.
 This document describes implementation structure, not production exposure,
 completion of entire WPs, full D07 compliance or non-authority certification.
 A-13 is NOT APPROVED; its erroneous approval was corrected with external audit
@@ -82,7 +82,7 @@ flowchart TB
     outcome --> audit
     audit --> decisionRepo
     decisionRepo --> db
-    events["EventService / exact slice 4a admission and correlation"]
+    events["EventService / exact Block 5 admission and correlation"]
     eventRepo["Append-only event_repository"]
     scopedTask["Non-locking Workspace + Task read"]
     task -->|task.created| events
@@ -90,6 +90,9 @@ flowchart TB
     writer -->|completed or failed| events
     record -->|result.produced| events
     outcome -->|completed or cancelled| events
+    review -->|result.review passed or failed| events
+    decide -->|decision outcome| events
+    review --> scopedTask
     events --> eventRepo
     eventRepo --> db
     writer --> scopedTask
@@ -158,11 +161,11 @@ flowchart TB
 | P1 start | Internal synthetic service, one transaction and scoped replay | Executable fixtures bind the confirmed invocation |
 | Runtime continuation | One-use synthetic dispatch and audited WP21 conclusion | Test-only, no endpoint or provider call |
 | Result | Independent WP28 transaction after completed conclusion | Atomic α audit and scoped S4d ID. Confirmed fresh insert can issue one private Review witness. |
-| Review | Separate synthetic ν transaction after confirmed fresh Result commit | Atomic typed audit. No mutation of Result, Task or session. No Event or Decision. D-28 recovery deferred. |
-| Decision and Task outcome | One test-only human request, two owning acts in one transaction | Passing reviewed Result, R8/R10, exact effects, separate audits and bounded replay. Terminal Task Events only, no Decision Event or endpoint. |
+| Review | Separate synthetic ν transaction after confirmed fresh Result commit | Atomic typed audit. No mutation of Result, Task or session. Emits a scoped Result review Event. D-28 recovery deferred. |
+| Decision and Task outcome | One test-only human request, two owning acts in one transaction | Passing reviewed Result, R8/R10, exact effects, separate audits and bounded replay. Decision Event first, then any terminal Task Event. No endpoint. |
 | ContextPackage | Exact-source assembly, audited create-only package | No independent writer or package content on replay |
 | E1 resolution | One synthetic catalog/configuration path | Workspace-gated; global identities under ADR-0023 |
-| Domain Event | ADR-0021 intake and six A-50/A-51 events | Each follows its audit in the owning transaction; no historical repair or publication. |
+| Domain Event | ADR-0021 intake and eleven A-50–A-53 Events | Each follows its audit in the owning transaction; no historical repair or publication. |
 | RuntimeEvent | Post-commit coordination path deferred | ADR-0005 and existing scoped non-emission dispositions. |
 
 Default application omits intake (404). In explicitly admitted test composition,

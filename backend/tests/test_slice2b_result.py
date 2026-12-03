@@ -96,6 +96,7 @@ def test_fresh_recording_preserves_task_and_handoff(executable):  # noqa: F811
             ("runtime_session.started", stored_session.id),
             ("runtime_session.completed", stored_session.id),
             ("result.produced", result.id),
+            ("result.review_passed", result.id),
         ]
     replay = invoke(executable)
     assert replay.status == StartStatus.REPLAY and replay.result_id == result.id

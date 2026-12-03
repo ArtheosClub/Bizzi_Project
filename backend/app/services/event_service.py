@@ -1,4 +1,4 @@
-"""Internal Domain Event writer with slice 4a type and subject admission."""
+"""Internal Domain Event writer with Block 5 type admission and scoped fact validation."""
 
 from collections.abc import Collection
 from uuid import UUID
@@ -9,15 +9,36 @@ from sqlalchemy.orm import InstanceState, Session, SessionTransaction
 
 from app.core.preproduction_guard import require_session
 from app.db.base import Base
+from app.models.decision import Decision
 from app.models.event import EVENT_TYPE_KINDS, Event
 from app.models.result import Result
+from app.models.result_review import ResultReview
 from app.models.runtime_session import RuntimeSession
 from app.models.task import Task
 from app.repositories import event_repository
 
 _TASK_TRANSACTION = "wp18_event_task_transaction"
 _SUBJECT_EVIDENCE = "wp18_event_subject_evidence"
-_SUBJECT_FIELDS = ("id", "workspace_id", "task_id")
+_INSERT_EVIDENCE = "wp18_event_insert_evidence"
+_SUBJECT_FIELDS: dict[type[object], tuple[str, ...]] = {
+    RuntimeSession: ("id", "workspace_id", "task_id"),
+    Result: ("id", "workspace_id", "task_id", "content_sha256"),
+    ResultReview: (
+        "id",
+        "workspace_id",
+        "task_id",
+        "result_id",
+        "outcome",
+        "result_content_sha256",
+    ),
+    Decision: ("id", "workspace_id", "basis_result_id", "basis_review_id", "outcome"),
+}
+_REVIEW_OUTCOME = {"result.review_passed": "passed", "result.review_failed": "failed"}
+_DECISION_OUTCOME = {
+    "decision.approved": "approve",
+    "decision.rejected": "reject",
+    "decision.rework_requested": "rework",
+}
 _ADMITTED_TYPES = frozenset(
     {
         "task.created",
@@ -27,6 +48,8 @@ _ADMITTED_TYPES = frozenset(
         "runtime_session.completed",
         "runtime_session.failed",
         "result.produced",
+        *_REVIEW_OUTCOME,
+        *_DECISION_OUTCOME,
     }
 )
 
@@ -62,28 +85,42 @@ def _event_subject_state(subject: object) -> InstanceState[Base]:
     return state
 
 
-@event.listens_for(Session, "loaded_as_persistent")
-@event.listens_for(Session, "pending_to_persistent")
-def _remember_subject_evidence(session: Session, instance: object) -> None:
-    if type(instance) not in (RuntimeSession, Result):
+def _capture_subject(session: Session, instance: object, *, inserted: bool = False) -> None:
+    fields = _SUBJECT_FIELDS.get(type(instance))
+    transaction = _transaction(session)
+    if fields is None or transaction is None:
         return
     state = _event_subject_state(instance)
-    transaction = _transaction(session)
-    if transaction is not None and all(name in state.dict for name in _SUBJECT_FIELDS):
-        values = tuple(state.dict[name] for name in _SUBJECT_FIELDS)
-        state.info[_SUBJECT_EVIDENCE] = (ref(transaction), values)
+    if all(name in state.dict for name in fields):
+        evidence = (ref(transaction), tuple(state.dict[name] for name in fields))
+        state.info[_SUBJECT_EVIDENCE] = evidence
+        if inserted and type(instance) in (ResultReview, Decision):
+            state.info[_INSERT_EVIDENCE] = evidence
+
+
+@event.listens_for(Session, "loaded_as_persistent")
+def _remember_subject_read(session: Session, instance: object) -> None:
+    _capture_subject(session, instance)
+
+
+@event.listens_for(Session, "pending_to_persistent")
+def _remember_subject_insert(session: Session, instance: object) -> None:
+    _capture_subject(session, instance, inserted=True)
 
 
 @event.listens_for(RuntimeSession, "refresh")
 @event.listens_for(Result, "refresh")
+@event.listens_for(ResultReview, "refresh")
+@event.listens_for(Decision, "refresh")
 def _remember_subject_refresh(
-    subject: RuntimeSession | Result, context: object, attrs: Collection[str] | None
+    subject: Base, context: object, attrs: Collection[str] | None
 ) -> None:
-    # A partial refresh cannot certify identity or lineage from a previous transaction.
-    if attrs is not None and not all(name in attrs for name in _SUBJECT_FIELDS):
+    # Refresh updates read evidence only; it cannot establish a fresh insert.
+    fields = _SUBJECT_FIELDS[type(subject)]
+    if attrs is not None and not all(name in attrs for name in fields):
         return
     if (session := _event_subject_state(subject).session) is not None:
-        _remember_subject_evidence(session, subject)
+        _capture_subject(session, subject)
 
 
 def _validate_task(
@@ -112,6 +149,45 @@ def _validate_task(
     return task_id, instance.workspace_id
 
 
+def _validate_evidence(
+    subject: Base,
+    session: Session,
+    transaction: SessionTransaction,
+    workspace_id: UUID,
+    *,
+    fresh: bool = False,
+) -> UUID:
+    state = _event_subject_state(subject)
+    fields = _SUBJECT_FIELDS[type(subject)]
+    read = state.info.get(_SUBJECT_EVIDENCE)
+    if (
+        state.session is not session
+        or not state.persistent
+        or subject in session.deleted
+        or read is None
+        or read[0]() is not transaction
+        or any(name not in state.dict for name in fields)
+        or any(state.attrs[name].history.has_changes() for name in fields)
+    ):
+        raise ValueError("Event subject must have persisted identity in the current transaction")
+
+    values = tuple(state.dict[name] for name in fields)
+    subject_id, subject_workspace_id = values[:2]
+    if (
+        values != read[1]
+        or not isinstance(subject_id, UUID)
+        or state.identity != (subject_id,)
+        or subject_workspace_id != workspace_id
+    ):
+        raise ValueError("Event subject identity or workspace mismatch")
+
+    if fresh:
+        inserted = state.info.get(_INSERT_EVIDENCE)
+        if inserted is None or inserted[0]() is not transaction or inserted[1] != values:
+            raise ValueError("Event fact must be freshly inserted in the current transaction")
+    return subject_id
+
+
 def _validate_subject(
     subject: Base,
     kind: str,
@@ -129,29 +205,48 @@ def _validate_subject(
     expected_type = RuntimeSession if kind == "RuntimeSession" else Result
     if type(subject) is not expected_type:
         raise ValueError("Event subject must be the exact type for the admitted Event")
-    state = _event_subject_state(subject)
-    evidence = state.info.get(_SUBJECT_EVIDENCE)
-    if (
-        state.session is not session
-        or not state.persistent
-        or subject in session.deleted
-        or evidence is None
-        or evidence[0]() is not transaction
-        or any(name not in state.dict for name in _SUBJECT_FIELDS)
-        or any(state.attrs[name].history.has_changes() for name in _SUBJECT_FIELDS)
-    ):
-        raise ValueError("Event subject must have persisted identity in the current transaction")
+    subject_id = _validate_evidence(subject, session, transaction, workspace_id)
+    if subject.task_id != task_id:
+        raise ValueError("Event subject Task mismatch")
+    return subject_id
 
-    values = tuple(state.dict[name] for name in _SUBJECT_FIELDS)
-    subject_id, subject_workspace_id, subject_task_id = values
+
+def _validate_review(
+    result: Result,
+    review: ResultReview,
+    task_id: UUID,
+    outcome: str,
+) -> None:
     if (
-        values != evidence[1]
-        or not isinstance(subject_id, UUID)
-        or state.identity != (subject_id,)
-        or subject_workspace_id != workspace_id
-        or subject_task_id != task_id
+        review.result_id != result.id
+        or review.task_id != task_id
+        or review.outcome != outcome
+        or review.result_content_sha256 != result.content_sha256
     ):
-        raise ValueError("Event subject identity, workspace or Task mismatch")
+        raise ValueError("Event Review does not match the certified Result, Task and outcome")
+
+
+def _validate_decision(
+    decision: Decision,
+    basis: tuple[Result, ResultReview],
+    session: Session,
+    transaction: SessionTransaction,
+    workspace_id: UUID,
+    task_id: UUID,
+    outcome: str,
+) -> UUID:
+    result, review = basis
+    subject_id = _validate_evidence(decision, session, transaction, workspace_id, fresh=True)
+    _validate_evidence(review, session, transaction, workspace_id)
+    _validate_evidence(result, session, transaction, workspace_id)
+    _validate_review(result, review, task_id, "passed")
+    if (
+        decision.basis_result_id != result.id
+        or decision.basis_review_id != review.id
+        or result.task_id != task_id
+        or decision.outcome != outcome
+    ):
+        raise ValueError("Event Decision disagrees with certified basis, Task or outcome")
     return subject_id
 
 
@@ -166,6 +261,8 @@ class EventService:
         subject: Base,
         task: Task,
         workspace_id: UUID,
+        review: ResultReview | None = None,
+        basis: tuple[Result, ResultReview] | None = None,
     ) -> None:
         """Raise on refusal so the owning caller can roll back the whole mutation."""
         require_session(session)
@@ -181,7 +278,39 @@ class EventService:
         if transaction is None or not transaction.is_active:
             raise ValueError("Event recording requires an open caller transaction")
         task_id, stored_workspace_id = _validate_task(task, session, transaction, workspace_id)
-        subject_id = _validate_subject(subject, kind, session, transaction, workspace_id, task_id)
+        if event_type in _DECISION_OUTCOME:
+            if (
+                type(subject) is not Decision
+                or review is not None
+                or type(basis) is not tuple
+                or len(basis) != 2
+                or type(basis[0]) is not Result
+                or type(basis[1]) is not ResultReview
+            ):
+                raise ValueError("Decision Event requires only the exact Result and Review basis")
+            subject_id = _validate_decision(
+                subject,
+                basis,
+                session,
+                transaction,
+                stored_workspace_id,
+                task_id,
+                _DECISION_OUTCOME[event_type],
+            )
+        elif event_type in _REVIEW_OUTCOME:
+            if type(subject) is not Result or type(review) is not ResultReview or basis is not None:
+                raise ValueError("Review Event requires only the exact fresh Review")
+            subject_id = _validate_subject(
+                subject, kind, session, transaction, stored_workspace_id, task_id
+            )
+            _validate_evidence(review, session, transaction, stored_workspace_id, fresh=True)
+            _validate_review(subject, review, task_id, _REVIEW_OUTCOME[event_type])
+        else:
+            if review is not None or basis is not None:
+                raise ValueError("Event type does not accept Review or Decision basis evidence")
+            subject_id = _validate_subject(
+                subject, kind, session, transaction, stored_workspace_id, task_id
+            )
 
         event_repository.insert(
             session,
