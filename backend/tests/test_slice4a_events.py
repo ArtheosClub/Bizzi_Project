@@ -26,6 +26,7 @@ from app.models import (
 from app.repositories import event_repository
 from app.services import runtime_execution_service as runner
 from app.services.event_service import EventService
+from app.services.runtime_adapter import AdapterReply
 from tests.test_slice1_runtime_start import scenario  # noqa: F401
 from tests.test_slice2a_execution import executable, invoke  # noqa: F401
 from tests.test_slice3b_decision import decide, reviewed  # noqa: F401
@@ -65,7 +66,7 @@ def scoped_rows(db, model, data):
 def test_slice4a_facts_in_current_timelines(reviewed, monkeypatch, run):  # noqa: F811
     _, sessions, data, _, _ = reviewed
     if run == "failed":
-        monkeypatch.setattr(runner, "_respond", lambda _: (None, {}))
+        monkeypatch.setattr(runner, "_ADAPTER", lambda *_: AdapterReply(None, {}))
     if run == "no_call":
         with sessions.begin() as db:
             db.get(Model, data.model_id).release = "no-call"

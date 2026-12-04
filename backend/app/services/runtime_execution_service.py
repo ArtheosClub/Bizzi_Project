@@ -4,7 +4,7 @@ import logging
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from threading import Lock
-from typing import Never, SupportsIndex
+from typing import Never, SupportsIndex, cast
 from uuid import UUID, uuid4
 from weakref import WeakSet
 
@@ -37,12 +37,21 @@ from app.models.runtime_session import RuntimeSession
 from app.models.runtime_start import RuntimeStartTransition
 from app.repositories import runtime_conclusion_repository as persistence
 from app.repositories.context_source_repository import read_task
+from app.services import synthetic_adapter
 from app.services.audit_actions import RUNTIME_SESSION_CONCLUDED
 from app.services.audit_service import AuditService
 from app.services.event_service import EventService
+from app.services.runtime_adapter import (
+    ADAPTER_CONTRACT,
+    REFERENCE_KEYS,
+    AdapterFailure,
+    adapter_input,
+    check_reply,
+)
 from app.services.runtime_contracts import (
     HANDOFF_VERSION,
-    TARGET,
+    SELECTOR_KEYS,
+    Selector,
     digest,
     handoff,
     is_executable,
@@ -54,6 +63,7 @@ from app.services.runtime_start_service import StartReply, StartStatus, _start_a
 
 log = logging.getLogger(__name__)
 _EFFECT = "runtime_session.conclude/v1"
+_ADAPTER = synthetic_adapter.respond
 
 
 class _DispatchCapability:
@@ -106,39 +116,27 @@ class _Report:
         }
 
 
-class _SyntheticResponderError(Exception):
-    """Explicit technical failure of the admitted synthetic responder."""
-
-
-def _respond(envelope: dict[str, object]) -> tuple[tuple[str, ...] | None, dict[str, object]]:
-    """Pure deterministic fixture. No configuration, network, or external effects."""
-    return TARGET, {
-        "normalized_problem_statement": envelope["problem_statement"],
-        "observed_symptoms": [str(envelope["problem_statement"])[:500]],
-        "likely_root_cause": "Synthetic fixture: cause unverified",
-        "proposed_future_state": "Validate process inputs against the recorded request",
-        "recommended_first_action": "Review the captured problem statement",
-        "expected_benefit": "A reproducible, traceable assessment",
-        "assumptions": ["The captured problem statement is the available evidence"],
-        "risks_and_dependencies": ["The synthetic run has no independent process observations"],
-        "confidence": "low",
-        "approval_required": True,
-    }
-
-
 def _evaluate(
-    envelope: dict[str, object],
+    detached_input: dict[str, str | bool],
+    selector: Selector,
     runtime: RuntimeSession,
     package: ContextPackage,
 ) -> tuple[str, str, dict[str, object] | None]:
     try:
-        identity, output = _respond(envelope)
-    except _SyntheticResponderError:
+        raw_reply = _ADAPTER(detached_input, selector)
+    except AdapterFailure:
         return "provider_error", "unobserved", None
+    reply = check_reply(raw_reply)
+    if reply is None:
+        return "provider_error", "unobserved", None
+    identity = reply.observed_identity
     if identity is None:
         return "unobserved_identity", "unobserved", None
-    if identity != TARGET:
+    if identity != selector:
         return "reported_mismatch", "reported_mismatch", None
+    output = dict(reply.output)
+    if REFERENCE_KEYS.intersection(output):
+        return "invalid_output", "matching", None
     try:
         return (
             "completed",
@@ -199,7 +197,11 @@ def _conclude(
     runtime.phase = "concluded"
     runtime.disposition = disposition
     runtime.state_version = report.expected_version + 1
-    observations = {"synthetic": True, "identity": report.observed_identity}
+    observations = {
+        "synthetic": True,
+        "identity": report.observed_identity,
+        "adapter_contract": ADAPTER_CONTRACT,
+    }
     persistence.add(
         session,
         RuntimeConclusionTransition(
@@ -305,11 +307,14 @@ def _execute_bound(session: Session, capability: _DispatchCapability) -> str | N
         ):
             raise ValueError("unadmitted pin or projection")
         envelope = project(definition, package.format_version, package.content, start.e1_pin)
+        detached_input = adapter_input(envelope)
         pin_digest = digest(start.e1_pin)
     except ValueError:
         log.warning("Synthetic runtime execution refused before dispatch")
         return None
-    reason, identity, result = _evaluate(envelope, runtime, package)
+    # is_executable checked the complete four-field selector under the session lock.
+    selector = cast(Selector, tuple(start.e1_pin[key] for key in SELECTOR_KEYS))
+    reason, identity, result = _evaluate(detached_input, selector, runtime, package)
     return _conclude(
         session,
         runtime,

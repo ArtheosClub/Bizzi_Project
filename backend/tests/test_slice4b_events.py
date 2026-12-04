@@ -15,6 +15,7 @@ from app.repositories import event_repository
 from app.services import runtime_execution_service as runner
 from app.services import runtime_review_service as review_writer
 from app.services.event_service import _ADMITTED_TYPES, EventService
+from app.services.runtime_adapter import AdapterReply
 from tests.test_slice1_runtime_start import scenario  # noqa: F401
 from tests.test_slice2a_execution import executable, invoke  # noqa: F401
 from tests.test_slice3a_review import _capture
@@ -97,13 +98,15 @@ def _facts_trace(db, event_row, workspace_id):
 
 def _review_fixture(fixture, monkeypatch, outcome):
     if outcome == "failed":
-        respond = runner._respond
+        respond = runner._ADAPTER
 
-        def incomplete(envelope):
-            identity, output = respond(envelope)
-            return identity, output | {"observed_symptoms": []}
+        def incomplete(envelope, selector):
+            reply = respond(envelope, selector)
+            return AdapterReply(
+                reply.observed_identity, dict(reply.output) | {"observed_symptoms": []}
+            )
 
-        monkeypatch.setattr(runner, "_respond", incomplete)
+        monkeypatch.setattr(runner, "_ADAPTER", incomplete)
     reply = invoke(fixture)
     assert reply.review_outcome == outcome
     return reply

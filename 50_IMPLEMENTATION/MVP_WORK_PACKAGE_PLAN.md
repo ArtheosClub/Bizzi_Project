@@ -1320,6 +1320,23 @@ Review/Result digest divergence case. AV authorizes the exact G1/G2
 amendments. The complete synthetic Event trace gives bounded WP04 evidence.
 Record L and merge require separate approval.
 
+### Amendment approval record A-54 (packet BA)
+
+Р-146–Р-151 approve the exact WP26 scope rev3 SHA-256
+`e91463e8bd20d0a5c16ebaaeb5b8184de8d4f92c7065b38e4ca4e8e30f32c39c`,
+with the Р-144 architecture decision recorded in
+[ADR-0034](../docs/adr/0034-bounded-wp26-provider-neutral-seam.md).
+BA receipt SHA-256
+`0ebd64f3d7df050cd39987ccdf699d3f8be9721ec1133dd1a20136741332f8f3`,
+Q-359 RECORDING VERIFIED.
+
+A-54 binds candidate evidence for one provider-neutral exchange with a
+deterministic adapter and the WP27 synthetic hand-off. The no-call lane,
+replay and existing audit/Event boundaries remain. WP09/WP25 dependencies
+and the WP graph remain in force. This entry records the bounded scope
+and evidence obligations. WP26 product-runtime admission, P, OI-001
+and Gate D remain open. Record L and merge require separate approval.
+
 ## Gate E — MVP Completion
 
 | ID | Title | Priority | Depends On | Blocks | Deliverable / Acceptance Criteria |

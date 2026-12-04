@@ -26,6 +26,7 @@ from app.models import (
 from app.services import runtime_contracts as contracts
 from app.services import runtime_execution_service as runner
 from app.services.audit_service import AuditService
+from app.services.runtime_adapter import AdapterFailure, AdapterReply, adapter_input
 from app.services.runtime_start_service import StartStatus
 from tests import test_slice1_runtime_start as slice1
 from tests.test_slice1_runtime_start import clear_catalog, scenario  # noqa: F401
@@ -116,13 +117,21 @@ def counts(fixture):
 
 def test_fresh_success_replay_then_distinct_session(executable, monkeypatch):
     seen = []
-    responder = runner._respond
+    projections = []
+    responder = runner._ADAPTER
+    project = runner.project
 
-    def observe(envelope):
-        seen.append(envelope)
-        return responder(envelope)
+    def capture(*args):
+        projected = project(*args)
+        projections.append(projected)
+        return projected
 
-    monkeypatch.setattr(runner, "_respond", observe)
+    def observe(detached, selector):
+        seen.append((detached, selector))
+        return responder(detached, selector)
+
+    monkeypatch.setattr(runner, "project", capture)
+    monkeypatch.setattr(runner, "_ADAPTER", observe)
     first = invoke(executable)
     replay = invoke(executable)
     assert first.status == StartStatus.STARTED and first.disposition == "completed"
@@ -163,21 +172,25 @@ def test_fresh_success_replay_then_distinct_session(executable, monkeypatch):
             contracts.project(
                 start.projection_definition, package.format_version, package.content, start.e1_pin
             )
-            == seen[0]
+            == projections[0]
+        )
+        assert seen[0] == (
+            adapter_input(projections[0]),
+            tuple(start.e1_pin[key] for key in contracts.SELECTOR_KEYS),
         )
 
 
 @pytest.mark.parametrize("same_key", [True, False])
 def test_running_contender(executable, monkeypatch, same_key):
     entered, leave = Barrier(), Barrier()
-    responder = runner._respond
+    responder = runner._ADAPTER
 
-    def pause(envelope):
+    def pause(envelope, selector):
         entered.set()
         assert leave.wait(timeout=10)
-        return responder(envelope)
+        return responder(envelope, selector)
 
-    monkeypatch.setattr(runner, "_respond", pause)
+    monkeypatch.setattr(runner, "_ADAPTER", pause)
     with ThreadPoolExecutor() as pool:
         future = pool.submit(invoke, executable)
         try:
@@ -197,11 +210,11 @@ def test_crash_and_one_use_in_same_process(executable, monkeypatch, after_dispat
     capabilities = []
     dispatched = []
     execute = runner._execute_bound
-    responder = runner._respond
+    responder = runner._ADAPTER
 
-    def observe(envelope):
+    def observe(envelope, selector):
         dispatched.append(envelope)
-        return responder(envelope)
+        return responder(envelope, selector)
 
     def crash(db, capability):
         capabilities.append(capability)
@@ -209,7 +222,7 @@ def test_crash_and_one_use_in_same_process(executable, monkeypatch, after_dispat
             execute(db, capability)
         raise RuntimeError("synthetic process loss")
 
-    monkeypatch.setattr(runner, "_respond", observe)
+    monkeypatch.setattr(runner, "_ADAPTER", observe)
     monkeypatch.setattr(runner, "_execute_bound", crash)
     with pytest.raises(RuntimeError, match="process loss"):
         invoke(executable)
@@ -281,21 +294,22 @@ def test_fresh_no_call_and_legacy_replay(scenario, monkeypatch):  # noqa: F811
     "case", ["reported_mismatch", "unobserved_identity", "provider_error", "invalid_output"]
 )
 def test_failed_disposition(executable, monkeypatch, case):
-    responder = runner._respond
+    responder = runner._ADAPTER
 
-    def fail(envelope):
-        identity, output = responder(envelope)
+    def fail(envelope, selector):
+        reply = responder(envelope, selector)
+        identity, output = reply.observed_identity, dict(reply.output)
         if case == "reported_mismatch":
-            identity = ("different",)
+            identity = (*selector[:3], "different")
         elif case == "unobserved_identity":
             identity = None
         elif case == "provider_error":
-            raise runner._SyntheticResponderError()
+            raise AdapterFailure()
         elif case == "invalid_output":
             output["task_id"] = "foreign"
-        return identity, output
+        return AdapterReply(identity, output)
 
-    monkeypatch.setattr(runner, "_respond", fail)
+    monkeypatch.setattr(runner, "_ADAPTER", fail)
     reply = invoke(executable)
     assert reply.disposition == "failed"
     assert reply.review_state == "not_attempted" and reply.review_id is None
@@ -364,7 +378,7 @@ def test_nowait_with_independent_holder(executable, monkeypatch):
         pytest.fail("busy invocation dispatched")
 
     monkeypatch.setattr(runner, "_execute_bound", contend)
-    monkeypatch.setattr(runner, "_respond", forbidden)
+    monkeypatch.setattr(runner, "_ADAPTER", forbidden)
     assert invoke(executable).session_phase == "running"
     assert invoke(executable).status == StartStatus.REPLAY
     assert counts(executable) == (1, 1, 1, 0, 0, 1)
@@ -389,7 +403,7 @@ def test_whole_selector_refused_at_execution(executable, monkeypatch, field):
         pytest.fail("mismatched selector dispatched")
 
     monkeypatch.setattr(runner, "_execute_bound", mismatched)
-    monkeypatch.setattr(runner, "_respond", forbidden)
+    monkeypatch.setattr(runner, "_ADAPTER", forbidden)
     assert invoke(executable).session_phase == "running"
     assert counts(executable) == (1, 1, 1, 0, 0, 1)
 
