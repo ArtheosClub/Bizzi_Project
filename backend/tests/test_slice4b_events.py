@@ -608,6 +608,27 @@ def test_block5_type_and_call_site_matrix():
     readers = set()
     for path in (app / "services").glob("*.py"):
         tree = ast.parse(path.read_text())
+        read_names = {"read_task"}
+        repo_names = {"context_source_repository"}
+        for imported in ast.walk(tree):
+            if isinstance(imported, ast.ImportFrom):
+                for name in imported.names:
+                    if (
+                        imported.module == "app.repositories.context_source_repository"
+                        and name.name == "read_task"
+                    ):
+                        read_names.add(name.asname or name.name)
+                    if (
+                        imported.module == "app.repositories"
+                        and name.name == "context_source_repository"
+                    ):
+                        repo_names.add(name.asname or name.name)
+            elif isinstance(imported, ast.Import):
+                for name in imported.names:
+                    if name.name == "app.repositories.context_source_repository":
+                        repo_names.add(name.asname or name.name)
+        repo_names.add("app.repositories.context_source_repository")
+        qualified_readers = {f"{name}.read_task" for name in repo_names}
         for node in ast.walk(tree):
             if not isinstance(node, ast.FunctionDef):
                 continue
@@ -621,7 +642,7 @@ def test_block5_type_and_call_site_matrix():
                     emitters[site] = next(
                         ast.unparse(k.value) for k in call.keywords if k.arg == "event_type"
                     )
-                if target == "read_task":
+                if target in read_names or target in qualified_readers:
                     readers.add(site)
         if path.stem == "task_outcome_service":
             assert _mapping(tree, "_TERMINAL_EVENTS") == {
@@ -634,6 +655,7 @@ def test_block5_type_and_call_site_matrix():
         ("runtime_execution_service", "_conclude"),
         ("runtime_result_service", "_insert"),
         ("runtime_review_service", "_insert"),
+        ("task_view_service", "read"),
     }
     assert emitters == {
         ("task_service", "_create"): "'task.created'",

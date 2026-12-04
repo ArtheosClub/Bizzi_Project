@@ -1,5 +1,7 @@
 """Workspace-scoped persistence and transaction locks for A-24."""
 
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import func, select, text
@@ -131,3 +133,40 @@ def add(
     require_session(session)
     session.add(row)
     session.flush()
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptFacts:
+    sequence: int
+    session_id: UUID
+    phase: str | None
+    disposition: str | None
+    agent_definition_id: UUID | None
+    created_at: datetime
+    package_id: UUID
+
+
+def list_for_task(session: Session, workspace_id: UUID, task_id: UUID) -> list[AttemptFacts]:
+    require_session(session)
+    rows = session.execute(
+        select(
+            RuntimeStartTransition.task_attempt_seq, RuntimeSession.id,
+            RuntimeSession.phase, RuntimeSession.disposition, RuntimeSession.agent_definition_id,
+            RuntimeSession.created_at, RuntimeStartTransition.package_id,
+        )
+        .join(RuntimeSession, RuntimeSession.id == RuntimeStartTransition.session_id)
+        .where(
+            RuntimeStartTransition.workspace_id == workspace_id,
+            RuntimeStartTransition.task_id == task_id,
+            RuntimeStartTransition.task_attempt_seq.is_not(None),
+            RuntimeSession.workspace_id == workspace_id,
+            RuntimeSession.task_id == task_id,
+        )
+        .order_by(RuntimeStartTransition.task_attempt_seq)
+        .limit(51)
+    )
+    return [
+        AttemptFacts(seq, ident, phase, disposition, agent, created, package)
+        for seq, ident, phase, disposition, agent, created, package in rows
+        if seq is not None
+    ]
