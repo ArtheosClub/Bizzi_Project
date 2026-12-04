@@ -11,6 +11,7 @@
     "tests/test_audit_service.py",
     "tests/test_authentication.py",
     "tests/test_authorization.py",
+    "tests/test_b_journey_api.py",
     "tests/test_bootstrap_owner.py",
     "tests/test_bootstrap_owner_persistence.py",
     "tests/test_bounded_service_import_boundary.py",

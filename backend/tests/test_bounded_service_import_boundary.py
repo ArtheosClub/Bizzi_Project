@@ -80,6 +80,96 @@ MATRIX = {
 }
 
 
+_JOURNEY_ROUTER = "app.api.task_journey"
+_TASK_VIEW = "app.services.task_view_service"
+_JOURNEY_SERVICE_CALLS = {
+    "app.services.runtime_execution_service": {"start_and_execute"},
+    "app.services.decision_service": {"decide_for_token"},
+    _TASK_VIEW: {"TaskViewService.read", "TaskViewService"},
+}
+_VIEW_READS = {
+    "context_source_repository": {"read_task", "read_source"},
+    "decision_repository": {"decision", "history"},
+    "event_repository": {"list_for_task"},
+    "result_repository": {"find"},
+    "result_review_repository": {"find"},
+    "runtime_start_repository": {"list_for_task"},
+}
+for target in _JOURNEY_SERVICE_CALLS:
+    MATRIX.setdefault(target, set()).add(_JOURNEY_ROUTER)
+for target in _VIEW_READS:
+    MATRIX[f"app.repositories.{target}"].add(_TASK_VIEW)
+
+
+def _journey_reference_violations(source, *, router):
+    tree = ast.parse(source)
+    failures = set()
+    aliases = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if router and module.startswith(("app.repositories", "app.models", "sqlalchemy.orm")):
+                failures.add(module)
+            if router and module.startswith("app.services"):
+                for name in node.names:
+                    if name.asname or name.name not in _JOURNEY_SERVICE_CALLS.get(module, set()):
+                        failures.add(name.name)
+                    aliases[name.name] = module
+            if not router and module.startswith("app.repositories"):
+                for name in node.names:
+                    if (
+                        node.level or module != "app.repositories"
+                        or name.name not in _VIEW_READS or name.asname
+                    ):
+                        failures.add(name.name)
+        elif isinstance(node, ast.Import):
+            for name in node.names:
+                prefix = ("app.repositories", "app.services", "app.models", "sqlalchemy")
+                if name.name.startswith(prefix):
+                    failures.add(name.name)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            if router and node.attr in {
+                "query", "add", "flush", "execute", "begin", "commit", "rollback",
+            }:
+                failures.add(node.attr)
+            if isinstance(node.value, ast.Name):
+                name = node.value.id
+                if (
+                    router and name in aliases
+                    and f"{name}.{node.attr}" not in _JOURNEY_SERVICE_CALLS[aliases[name]]
+                ):
+                    failures.add(node.attr)
+                if not router and name in _VIEW_READS and node.attr not in _VIEW_READS[name]:
+                    failures.add(node.attr)
+        if (
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            and node.func.id in {"getattr", "__import__", "setattr"}
+        ):
+            failures.add(node.func.id)
+    return failures
+
+
+def test_journey_keeps_function_level_delegation():
+    for path, is_router in (
+        (APP / "api/task_journey.py", True), (APP / "services/task_view_service.py", False),
+    ):
+        assert not _journey_reference_violations(path.read_text(), router=is_router)
+
+
+@pytest.mark.parametrize(("source", "router"), [
+    ("from sqlalchemy.orm import Session", True),
+    ("db.execute('SELECT 1')", True),
+    ("from app.services.decision_service import decide_and_close", True),
+    ("from app.services.runtime_execution_service import start_and_execute as go", True),
+    ("import app.repositories.runtime_start_repository as repo", False),
+    ("from app.repositories.decision_repository import decision", False),
+    ("decision_repository.add(db, row)", False),
+])
+def test_journey_refuses_alternate_imports_and_writers(source, router):
+    assert _journey_reference_violations(source, router=router)
+
+
 def targets(source, module, *, package=False):
     """Resolve import surfaces, aliases, attribute access and literal dynamic calls."""
     tree = ast.parse(source)

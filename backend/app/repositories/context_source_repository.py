@@ -37,3 +37,12 @@ def lock_source(session: Session, workspace_id: UUID, source_id: UUID) -> Enterp
         .with_for_update(read=True)
         .execution_options(populate_existing=True)
     )
+
+
+def read_source(session: Session, workspace_id: UUID, source_id: UUID) -> EnterpriseObject | None:
+    require_session(session)
+    return session.scalar(select(EnterpriseObject).where(
+        EnterpriseObject.id == source_id,
+        EnterpriseObject.workspace_id == workspace_id,
+        EnterpriseObject.type == "business_request",
+    ))

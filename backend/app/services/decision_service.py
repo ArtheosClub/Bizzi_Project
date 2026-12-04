@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.actor_context import ActorContext
+from app.core.authentication import TokenVerifier
 from app.core.errors import AccessDeniedError
 from app.core.preproduction_guard import (
     POLICY_KEY,
@@ -29,6 +30,7 @@ from app.repositories.workspace_repository import lock_for_runtime_configuration
 from app.services.audit_actions import DECISION_RECORDED
 from app.services.audit_service import AuditService, decision_audit_content, validate_actor
 from app.services.event_service import EventService
+from app.services.identity_service import IdentityService
 from app.services.runtime_contracts import digest
 from app.services.task_outcome_service import (
     EFFECT_BY_OUTCOME,
@@ -311,3 +313,33 @@ def decide_and_close(
         log.warning("Synthetic Decision transaction ended before commit")
         return DecisionReply(DecisionState.ABSENT)
     return reply
+
+
+def decide_for_token(
+    engine: Engine,
+    policy: ExecutionPolicy,
+    verifier: TokenVerifier,
+    *,
+    token: str | None,
+    request_id: str,
+    task_id: UUID,
+    basis_result_id: UUID,
+    outcome: str,
+    rationale: str | None,
+    request_key: str,
+) -> DecisionReply:
+    """Resolve identity on a separate read; the writer revalidates bound authority."""
+    policy = require_business_policy(policy)
+    require_engine(engine, policy)
+    db = Session(engine, info={POLICY_KEY: policy})
+    require_session(db)
+    with db, db.begin():
+        db.execute(text("SET TRANSACTION READ ONLY"))
+        actor = IdentityService(db, verifier).resolve_actor_context(token, request_id)
+    task_effect = EFFECT_BY_OUTCOME.get(outcome)
+    if task_effect is None:
+        raise AccessDeniedError()
+    return decide_and_close(
+        engine, policy, actor, task_id=task_id, basis_result_id=basis_result_id,
+        outcome=outcome, task_effect=task_effect, rationale=rationale, request_key=request_key,
+    )

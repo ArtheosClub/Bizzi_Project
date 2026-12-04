@@ -32,12 +32,18 @@ def create_application(policy: ExecutionPolicy | None = None) -> FastAPI:
     if policy is not None:
         require_business_policy(policy)
         from app.api.business_request_intake import router
-        from app.db.session import get_db, get_db_for_policy
+        from app.api.task_journey import router as journey_router
+        from app.db.session import get_db, get_db_for_policy, get_engine, get_engine_for_policy
 
         def scoped_db():  # type: ignore[no-untyped-def]
             yield from get_db_for_policy(policy)
 
+        def scoped_engine():  # type: ignore[no-untyped-def]
+            yield from get_engine_for_policy(policy)
+
         api.include_router(router)
+        api.include_router(journey_router)
+        api.dependency_overrides[get_engine] = scoped_engine
         api.dependency_overrides[get_db] = scoped_db
     return api
 

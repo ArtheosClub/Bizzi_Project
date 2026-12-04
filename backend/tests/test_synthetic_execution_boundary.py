@@ -371,6 +371,10 @@ def test_compose_refuses_business_factory_provider_and_session(monkeypatch):
 
 # Fixed bounded corpus: any changed/new source must be reviewed, never silently classified.
 CORPUS_SHA256 = {
+    'backend/app/services/task_view_service.py': (
+        'f1f0b9066c2e315d8c00ecd4c4b6a0e9f8441c61029ca09c971484712ab4c195'),
+    'backend/app/api/task_journey.py': (
+        '94f7f7648845b4329d08c53d086b4d63e13dc6499002ee5366351c153e53537c'),
     'backend/app/api/__init__.py': (
         'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
     ),
@@ -447,10 +451,10 @@ CORPUS_SHA256 = {
         'dfb0b7e22b3f1d29f470e7d037feb770cf12062e67b2a26eee905e6dd62a6b80'
     ),
     'backend/app/repositories/context_source_repository.py': (
-        '2934c588202e4abe4cf85082392c1630520f121670c791b4caf37a621df16fab'
+        '089a130b9a95cc1691063b4bab9d61286d1ad164bc409e1e66ade29dee6d70d9'
     ),
     'backend/app/repositories/runtime_start_repository.py': (
-        '94431c10a56f99b90f136704b39b1987f73f2ee2e855ec11c91c6a845be0092d'
+        '1f9ec7dfc59c0e4313eaac8c198d1b4d4afbc698d55ec8587882d67a838d636e'
     ),
     'backend/app/repositories/synthetic_resolution_repository.py': (
         '8a5dc953849d6f96fd7a2a26af51cc83c4667465df6385dfa51791437eda5d6a'
@@ -495,7 +499,7 @@ CORPUS_SHA256 = {
         '9a67609e221d35ce52014601a4a3468f46bf94f3c40339d70230795f3966d332'
     ),
     'backend/app/services/decision_service.py': (
-        '4a26e5c5cb4e8afd31ae2ee6503ec933328eac9cb24f40d41a9ed29363ee507f'
+        '68dab5355ccf4f679e81b0f3d41d8a067aacf365b2ec0b7372372bc1bca8f17e'
     ),
     'backend/app/services/task_outcome_service.py': (
         'a64743b8db9b256b6ff29f35fa121ddc7d271e8040c05e57da1be584e9dd02cf'
@@ -527,8 +531,85 @@ DELEGATED_CALLERS = {
     "enterprise_object_repository.list_by_workspace": set(),
     "audit_record_repository.list_by_workspace": set(),
     "event_repository.insert": {"event_service.EventService.record"},
-    "event_repository.list_for_task": set(),
+    "event_repository.list_for_task": {"task_view_service.TaskViewService.read"},
+    "context_source_repository.read_task": {
+        "task_view_service.TaskViewService.read", "runtime_execution_service._conclude",
+        "runtime_result_service._insert", "runtime_review_service._insert",
+    },
+    "context_source_repository.read_source": {"task_view_service.TaskViewService.read"},
+    "runtime_start_repository.list_for_task": {"task_view_service.TaskViewService.read"},
+    "result_repository.find": {
+        "task_view_service.TaskViewService.read", "runtime_result_service._lookup",
+    },
+    "result_review_repository.find": {
+        "task_view_service.TaskViewService.read", "audit_service.AuditService.record",
+        "runtime_review_service._resolve", "runtime_review_service._review_result",
+    },
+    "decision_repository.decision": {
+        "task_view_service.TaskViewService.read", "audit_service._validate_human_outcome_audit",
+    },
+    "decision_repository.for_result": {"decision_service._lookup"},
+    "decision_repository.history": {
+        "task_view_service.TaskViewService.read", "decision_service._act",
+    },
 }
+
+
+BOUNDARY_GUARDED_CALLERS = {
+    # Decision transaction guard before replays, and guarded repository.
+    ("decision_service._lookup", "decision_repository.for_result"),
+    # Decision writer transaction guard before _act, and guarded repository.
+    ("decision_service._act", "decision_repository.history"),
+    # Guarded Decision repository entry after AuditService.record admission.
+    ("audit_service._validate_human_outcome_audit", "decision_repository.decision"),
+    # AuditService.record service-context branch and guarded Review repository.
+    ("audit_service.AuditService.record", "result_review_repository.find"),
+    # Result transaction guard and guarded Result lookup.
+    ("runtime_result_service._lookup", "result_repository.find"),
+    # Result transaction guard and guarded Task lookup.
+    ("runtime_result_service._insert", "context_source_repository.read_task"),
+    # Read-only Review resolver transaction guard and guarded Review lookup.
+    ("runtime_review_service._resolve", "result_review_repository.find"),
+    # Review writer transaction guard and guarded Review lookup.
+    ("runtime_review_service._review_result", "result_review_repository.find"),
+    # Review writer transaction guard and guarded Task lookup.
+    ("runtime_review_service._insert", "context_source_repository.read_task"),
+    # _execute_bound admission and guarded Task lookup.
+    ("runtime_execution_service._conclude", "context_source_repository.read_task"),
+}
+
+
+def _check_delegation(observed, boundary_observed, expected, boundary_expected):
+    assert observed == expected
+    assert boundary_observed == boundary_expected
+    assert all(
+        not label.startswith("task_view_service.") and label != "decision_service.decide_for_token"
+        for label, _ in boundary_expected
+    )
+
+
+@pytest.mark.parametrize("case", ["extra", "missing", "displaced", "stale", "new_boundary"])
+def test_registered_read_delegation_refuses_unadmitted_delta(case):
+    key = "decision_repository.history"
+    new = "task_view_service.TaskViewService.read"
+    legacy = "decision_service._act"
+    expected = {key: {legacy, new}}
+    observed = {key: set(expected[key])}
+    boundary_expected = {(legacy, key)}
+    boundary_observed = set(boundary_expected)
+    if case == "extra":
+        observed[key].add("other.run")
+    elif case == "missing":
+        observed[key].remove(new)
+    elif case == "displaced":
+        observed[key] = {legacy, "task_view_service.TaskViewService.other"}
+    elif case == "stale":
+        boundary_observed.clear()
+    else:
+        boundary_expected.add((new, key))
+        boundary_observed.add((new, key))
+    with pytest.raises(AssertionError):
+        _check_delegation(observed, boundary_observed, expected, boundary_expected)
 
 
 def test_current_business_paths_reach_require_session():
@@ -544,6 +625,7 @@ def test_current_business_paths_reach_require_session():
     assert set(files) == set(CORPUS_SHA256), "new/missing static module requires review"
     observed = {key: set() for key in DELEGATED_CALLERS}
     evidence = []
+    boundary_observed = set()
     for name, path in files.items():
         source = path.read_bytes()
         assert hashlib.sha256(source).hexdigest() == CORPUS_SHA256[name], name
@@ -552,7 +634,26 @@ def test_current_business_paths_reach_require_session():
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
                 for alias in node.names:
-                    aliases[alias.asname or alias.name] = alias.name
+                    module = node.module or ""
+                    if module.startswith("app.repositories."):
+                        local = module.rsplit(".", 1)[-1]
+                        aliases[alias.asname or alias.name] = f"{local}.{alias.name}"
+                    else:
+                        aliases[alias.asname or alias.name] = alias.name
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.asname and alias.name.startswith("app.repositories."):
+                        aliases[alias.asname] = alias.name.removeprefix("app.repositories.")
+
+        def normalize_call(target, aliases):
+            if isinstance(target, ast.Name):
+                return aliases.get(target.id, target.id)
+            if isinstance(target, ast.Attribute):
+                owner = normalize_call(target.value, aliases)
+                if owner is not None:
+                    return f"{owner}.{target.attr}".removeprefix("app.repositories.")
+            return None
+
         parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
         functions = [node for node in ast.walk(tree)
                      if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
@@ -566,12 +667,9 @@ def test_current_business_paths_reach_require_session():
                            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
                            and aliases.get(node.func.id, node.func.id) == "require_session"]
             for node in ast.walk(function):
-                if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                if not isinstance(node, ast.Call):
                     continue
-                target = node.func
-                if not isinstance(target.value, ast.Name):
-                    continue
-                key = aliases.get(target.value.id, target.value.id) + "." + target.attr
+                key = normalize_call(node.func, aliases)
                 if key not in DELEGATED_CALLERS:
                     continue
                 observed[key].add(label)
@@ -583,13 +681,20 @@ def test_current_business_paths_reach_require_session():
                           and isinstance(statement.value.func, ast.Name)
                           and aliases.get(statement.value.func.id, statement.value.func.id)
                           == "require_session"]
-                assert any(g.lineno < node.lineno for g in guards), (label, key)
-                assert guard_lines
+                pair = (label, key)
+                if pair in BOUNDARY_GUARDED_CALLERS:
+                    boundary_observed.add(pair)
+                    guard_line = None
+                else:
+                    assert any(g.lineno < node.lineno for g in guards), (label, key)
+                    assert guard_lines
+                    guard_line = min(guard_lines)
                 evidence.append({"caller": label, "target": key,
-                                 "guard_line": min(guard_lines), "call_line": node.lineno})
-    assert observed == DELEGATED_CALLERS
+                                 "guard_line": guard_line, "call_line": node.lineno})
+    _check_delegation(observed, boundary_observed, DELEGATED_CALLERS, BOUNDARY_GUARDED_CALLERS)
     payload = {"scope": "bounded application delegation; direct repository entry excluded",
                "pins": CORPUS_SHA256, "delegated_calls": evidence,
+               "BOUNDARY_GUARDED_CALLERS": sorted(BOUNDARY_GUARDED_CALLERS),
                "test_only_outside_certification": [
                    key for key, value in observed.items() if not value
                ],

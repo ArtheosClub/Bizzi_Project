@@ -1337,6 +1337,14 @@ and the WP graph remain in force. This entry records the bounded scope
 and evidence obligations. WP26 product-runtime admission, P, OI-001
 and Gate D remain open. Record L and merge require separate approval.
 
+### Amendment approval record A-55 (packets BD and BE)
+
+Р-156–Р-159 and Р-160–Р-161 admit bounded WP29/WP32 evidence under option B and visibility (a), the operator-observable synthetic API journey. [ADR-0035](../docs/adr/0035-bounded-task-journey-api-and-read.md) records the exact entry points and owner `task.read`. Scope rev4 SHA-256 `a4813031ef7d25008d5159e32282652630df2ebe133929ba4cbb3f030165b74c` binds J0–J5 and the J4.8 guard delta. Q-371 and Q-374 report RECORDING VERIFIED. The one PR provides candidate evidence for review. Record L, merge and Gate D acceptance remain separate.
+
+WP28 documentary mapping: summary = `normalized_problem_statement` + `likely_root_cause`. Recommendation = `proposed_future_state` + `recommended_first_action`. The stored shape remains as defined by WP28.
+
+Historical basis of A-54 also includes BB Р-152/Р-153 (WP26 scope rev4), verified by Q-362.
+
 ## Gate E — MVP Completion
 
 | ID | Title | Priority | Depends On | Blocks | Deliverable / Acceptance Criteria |
