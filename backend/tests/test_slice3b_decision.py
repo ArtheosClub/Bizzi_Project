@@ -117,14 +117,23 @@ def test_approve_traces_exact_review_and_preserves_input(reviewed):
             db.execute(select(model.__table__).where(model.id == ident)).one()
             for model, ident in ((Result, reply.result_id), (ResultReview, reply.review_id))
         ]
-        extra = db.scalars(
-            select(Event).where(
-                Event.workspace_id == data.actor.workspace_id, Event.id.not_in(events)
-            )
-        ).one()
-        assert (extra.event_type, extra.subject_id, extra.task_id) == (
-            "task.completed", data.task_id, data.task_id
+        decision_event, terminal_event = db.scalars(
+            select(Event)
+            .where(Event.workspace_id == data.actor.workspace_id, Event.id.not_in(events))
+            .order_by(Event.sequence)
+        ).all()
+        assert (decision_event.event_type, decision_event.subject_id, decision_event.task_id) == (
+            "decision.approved",
+            decision.id,
+            data.task_id,
         )
+        assert (terminal_event.event_type, terminal_event.subject_id, terminal_event.task_id) == (
+            "task.completed",
+            data.task_id,
+            data.task_id,
+        )
+        assert decision_event.recorded_at == terminal_event.recorded_at
+        assert decision_event.sequence < terminal_event.sequence
         rows = {audit.action: audit for audit in _audits(db, data.actor.workspace_id)}
         assert rows["decision.recorded"].subject_decision_id == decision.id
         assert rows["task.outcome_recorded"].subject_task_id == data.task_id

@@ -28,6 +28,7 @@ from app.repositories import decision_repository as store
 from app.repositories.workspace_repository import lock_for_runtime_configuration
 from app.services.audit_actions import DECISION_RECORDED
 from app.services.audit_service import AuditService, decision_audit_content, validate_actor
+from app.services.event_service import EventService
 from app.services.runtime_contracts import digest
 from app.services.task_outcome_service import (
     EFFECT_BY_OUTCOME,
@@ -38,6 +39,13 @@ from app.services.task_outcome_service import (
 
 log = logging.getLogger(__name__)
 _RESOLVABLE = {DECISION_RESULT_UNIQUE, DECISION_KEY_UNIQUE, OUTCOME_CHAIN_UNIQUE}
+
+
+_DECISION_EVENTS = {
+    "approve": "decision.approved",
+    "reject": "decision.rejected",
+    "rework": "decision.rework_requested",
+}
 
 
 class DecisionState(StrEnum):
@@ -208,6 +216,14 @@ def _act(db: Session, actor: ActorContext, task: Task, request: _Request) -> Dec
         actor_context=actor,
         expected_workspace_id=workspace,
         content=decision_audit_content(decision),
+    )
+    EventService.record(
+        db,
+        event_type=_DECISION_EVENTS[decision.outcome],
+        subject=decision,
+        task=task,
+        workspace_id=workspace,
+        basis=(result, review),
     )
     outcome = _record_task_outcome(db, actor, task, decision, request.task_effect, seq, head)
     return DecisionReply(DecisionState.RECORDED, decision.id, outcome.phase_after)

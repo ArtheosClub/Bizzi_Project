@@ -144,8 +144,10 @@ def test_database_rejects_unknown_or_wrong_pairs(
     "event_type",
     (*TYPES_BY_KIND["Result"][1:], *TYPES_BY_KIND["Decision"]),
 )
-def test_service_refuses_each_valid_but_disabled_type(identity_db, task_pair, event_type):
-    with pytest.raises(ValueError, match="not enabled"):
+def test_service_refuses_new_types_without_exact_subject_evidence(
+    identity_db, task_pair, event_type
+):
+    with pytest.raises(ValueError, match="requires only the exact"):
         _record(identity_db, task_pair[0], event_type=event_type)
 
 

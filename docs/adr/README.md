@@ -79,3 +79,4 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0030](0030-bounded-human-decision-and-task-outcome.md) | Bounded human Decision and Task outcome | Accepted |
 | [0031](0031-decision-audit-subject.md) | Explicit Decision audit subject and human action pairs | Accepted |
 | [0032](0032-bounded-slice4a-domain-event-emitters.md) | Bounded slice 4a Domain Event emitters | Accepted |
+| [0033](0033-bounded-slice4b-domain-event-emitters.md) | Bounded slice 4b Review and Decision Event emitters | Accepted |

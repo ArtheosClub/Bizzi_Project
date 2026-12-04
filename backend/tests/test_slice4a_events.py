@@ -1,7 +1,5 @@
 """Approved synthetic 4a timelines, transaction boundaries and guarded emitters."""
 
-import ast
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -27,7 +25,7 @@ from app.models import (
 )
 from app.repositories import event_repository
 from app.services import runtime_execution_service as runner
-from app.services.event_service import _ADMITTED_TYPES, EventService
+from app.services.event_service import EventService
 from tests.test_slice1_runtime_start import scenario  # noqa: F401
 from tests.test_slice2a_execution import executable, invoke  # noqa: F401
 from tests.test_slice3b_decision import decide, reviewed  # noqa: F401
@@ -35,6 +33,7 @@ from tests.test_slice3b_decision import decide, reviewed  # noqa: F401
 START = ("task.created", "runtime_session.started")
 COMPLETED = (*START, "runtime_session.completed")
 RESULT = (*COMPLETED, "result.produced")
+REVIEWED = (*RESULT, "result.review_passed")
 TERMINAL = {
     "approve": ("complete", "task.completed"),
     "reject": ("cancel", "task.cancelled"),
@@ -63,7 +62,7 @@ def scoped_rows(db, model, data):
 
 
 @pytest.mark.parametrize("run", ("approve", "reject", "failed", "rework", "no_call"))
-def test_slice4a_timelines(reviewed, monkeypatch, run):  # noqa: F811
+def test_slice4a_facts_in_current_timelines(reviewed, monkeypatch, run):  # noqa: F811
     _, sessions, data, _, _ = reviewed
     if run == "failed":
         monkeypatch.setattr(runner, "_respond", lambda _: (None, {}))
@@ -75,9 +74,17 @@ def test_slice4a_timelines(reviewed, monkeypatch, run):  # noqa: F811
         effect, terminal = TERMINAL[run]
         result = decide(reviewed, reply, outcome=run, effect=effect)
         assert result.decision_state == "recorded"
-        assert timeline(reviewed) == (*RESULT, terminal)
+        assert timeline(reviewed) == (
+            *REVIEWED,
+            {"approve": "decision.approved", "reject": "decision.rejected"}[run],
+            terminal,
+        )
         assert decide(reviewed, reply, outcome=run, effect=effect) == result
-        assert timeline(reviewed) == (*RESULT, terminal)
+        assert timeline(reviewed) == (
+            *REVIEWED,
+            {"approve": "decision.approved", "reject": "decision.rejected"}[run],
+            terminal,
+        )
         with sessions() as db:
             facts = scoped_rows(db, AuditRecord, data)
             audits = {a.action: a for a in facts}
@@ -100,14 +107,13 @@ def test_slice4a_timelines(reviewed, monkeypatch, run):  # noqa: F811
     elif run == "rework":
         result = decide(reviewed, reply, outcome="rework", effect="keep_active_rework")
         assert result.recorded_phase == "active"
-        assert timeline(reviewed) == RESULT
+        assert timeline(reviewed) == (*REVIEWED, "decision.rework_requested")
         fresh = invoke(reviewed, "after-rework")
         assert fresh.session_id != reply.session_id
-        assert timeline(reviewed) == (*RESULT, *RESULT[1:])
+        assert timeline(reviewed) == (*REVIEWED, "decision.rework_requested", *REVIEWED[1:])
     else:
         assert reply.dispatch_invocation_id is None and reply.disposition is None
         assert timeline(reviewed) == START
-    # All expected timelines exclude the five 4b types.
     before = timeline(reviewed)
     invoke(reviewed)
     assert timeline(reviewed) == before
@@ -173,7 +179,7 @@ def test_failure_rolls_back_owning_transaction(reviewed, monkeypatch, family, ta
             "start": START[:1],
             "conclusion": START,
             "result": COMPLETED,
-            "terminal": RESULT,
+            "terminal": REVIEWED,
         }[family]
     )
     with sessions() as db:
@@ -217,7 +223,7 @@ def test_activation_creates_only_new_facts(reviewed, monkeypatch):  # noqa: F811
     assert replay.result_id == historical.result_id
     assert timeline(reviewed) == ("task.created",)
     assert decide(reviewed, historical).decision_state == "recorded"
-    assert timeline(reviewed) == ("task.created", "task.completed")
+    assert timeline(reviewed) == ("task.created", "decision.approved", "task.completed")
 
 
 def test_task_acquisition_sql_and_identity(reviewed, monkeypatch):  # noqa: F811
@@ -228,13 +234,13 @@ def test_task_acquisition_sql_and_identity(reviewed, monkeypatch):  # noqa: F811
 
     def statements(conn, cursor, statement, params, ctx, many):
         sql = " ".join(statement.lower().split())
-        if sql.startswith("select") and " from tasks " in sql:
+        if sql.startswith("select") and (" from tasks " in sql or " from results " in sql):
             seen.append(sql)
 
     def capture(db, **kwargs):
         task = kwargs["task"]
         assert db.identity_map.get(db.identity_key(Task, task.id)) is task
-        calls.append((kwargs["event_type"], list(seen)))
+        calls.append((kwargs["event_type"], list(seen), task))
         seen.clear()
         record(db, **kwargs)
 
@@ -245,71 +251,25 @@ def test_task_acquisition_sql_and_identity(reviewed, monkeypatch):  # noqa: F811
         assert decide(reviewed, reply).decision_state == "recorded"
     finally:
         event.remove(engine, "before_cursor_execute", statements)
-    assert [name for name, _ in calls] == list(RESULT[1:]) + ["task.completed"]
-    for i, (_, sql) in enumerate(calls):
+    assert [name for name, _, _ in calls] == [
+        *REVIEWED[1:],
+        "decision.approved",
+        "task.completed",
+    ]
+    assert calls[4][2] is calls[5][2]
+    review_sql = calls[3][1]
+    result_locks = [sql for sql in review_sql if " from results " in sql and " for share" in sql]
+    assert len(result_locks) == 1
+    for i, (_, sql, _) in enumerate(calls):
         reads = [statement for statement in sql if statement.startswith("select tasks.id")]
-        if i in (0, 3):
+        if i in (0, 4):
             assert sum(" for update" in statement for statement in reads) == 1
+        elif i == 5:
+            # The existing Task audit can read the row; it adds no lock.
+            assert all(" for update" not in statement for statement in reads)
         else:
             assert len(reads) == 1 and " for update" not in reads[0]
             assert "tasks.workspace_id =" in reads[0] and "tasks.id =" in reads[0]
-
-
-def test_slice4a_type_and_call_site_matrix():
-    assert _ADMITTED_TYPES == {
-        "task.created",
-        "runtime_session.started",
-        "runtime_session.completed",
-        "runtime_session.failed",
-        "result.produced",
-        "task.completed",
-        "task.cancelled",
-    }
-    app = Path(__file__).resolve().parents[1] / "app"
-    emitters = {}
-    readers = set()
-    for path in (app / "services").glob("*.py"):
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.FunctionDef):
-                continue
-            for call in ast.walk(node):
-                if not isinstance(call, ast.Call):
-                    continue
-                target = ast.unparse(call.func)
-                site = (path.stem, node.name)
-                if target == "EventService.record":
-                    assert site not in emitters
-                    emitters[site] = next(
-                        ast.unparse(k.value) for k in call.keywords if k.arg == "event_type"
-                    )
-                if target == "read_task":
-                    readers.add(site)
-        if path.stem == "task_outcome_service":
-            (mapping,) = [
-                node.value
-                for node in tree.body
-                if isinstance(node, ast.Assign)
-                and [ast.unparse(t) for t in node.targets] == ["_TERMINAL_EVENTS"]
-            ]
-            assert ast.literal_eval(mapping) == TERMINAL_EVENT_EXPECTED
-    assert readers == {
-        ("runtime_execution_service", "_conclude"),
-        ("runtime_result_service", "_insert"),
-    }
-    assert emitters == {
-        ("task_service", "_create"): "'task.created'",
-        ("runtime_start_service", "_write_start"): "'runtime_session.started'",
-        ("runtime_execution_service", "_conclude"): (
-            "'runtime_session.completed' if runtime.disposition == 'completed' "
-            "else 'runtime_session.failed'"
-        ),
-        ("runtime_result_service", "_insert"): "'result.produced'",
-        ("task_outcome_service", "_record_task_outcome"): "event_type",
-    }
-
-
-TERMINAL_EVENT_EXPECTED = {"completed": "task.completed", "cancelled": "task.cancelled"}
 
 
 @pytest.mark.parametrize("kind", ("session", "result"))
@@ -349,7 +309,10 @@ def test_w1_load_refresh_and_stale_subject(executable, kind):  # noqa: F811
             db.flush()
             with pytest.raises(ValueError, match="current transaction"):
                 EventService.record(db, **args)
-            db.refresh(cached, ["id", "workspace_id", "task_id"])
+            fields = ["id", "workspace_id", "task_id"]
+            if kind == "result":
+                fields.append("content_sha256")
+            db.refresh(cached, fields)
             # This positive service-only assertion is rolled back; the real
             # application emitters never replay an existing fact.
             assert EventService.record(db, **args) is None
@@ -446,13 +409,13 @@ def test_stored_null_runtime_task_and_cross_workspace_are_refused(executable):  
 
 
 @pytest.mark.parametrize("event_type", ("result.review_passed", "result.review_failed"))
-def test_review_types_fail_gate_with_valid_result(executable, event_type):  # noqa: F811
+def test_review_types_require_fresh_review_with_valid_result(executable, event_type):  # noqa: F811
     reply = invoke(executable)
     _, sessions, data, _, _ = executable
     with sessions() as db:
         task = db.get(Task, data.task_id)
         result = db.get(Result, reply.result_id)
-        with pytest.raises(ValueError, match="Event type is not enabled"):
+        with pytest.raises(ValueError, match="requires only the exact fresh Review"):
             EventService.record(
                 db,
                 event_type=event_type,

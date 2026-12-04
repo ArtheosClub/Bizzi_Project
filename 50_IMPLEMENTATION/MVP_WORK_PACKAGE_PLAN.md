@@ -1300,6 +1300,26 @@ migration, and pre-coding checklist. A committed no-call start writes V1
 and has no conclusion Event. The 4a timeline is partial WP04 evidence.
 Record L and merge require separate approval.
 
+### Amendment approval records A-52 and A-53 (packet AW)
+
+Owner packet AW, `BIZZI-OWNER-PACKET-AW-R132-R138-2026-12-03`,
+2026-12-03, answer «132-138да». Recording receipt SHA-256
+`097894c014eb5464beda41db100ee6be2dbabf1282c9c42f7f5f9b83cc8a946a`,
+Q-338 RECORDING VERIFIED. Exact slice 4b scope rev2 SHA-256
+`d7e8a8c0600fd9d980c5e97ad4b1cb1119acc014135f4de2e58fa66668a6a5d9`,
+Q-335 APPROVE. Prospective slice 4b only. The WP dependency graph remains.
+
+| Amendment | Scope | Owner approval |
+|---|---|---|
+| A-52 | WP18 | Р-132: twelve exact Event types; separately certified current-transaction and fresh-insert evidence for the V5–V9 rules. |
+| A-53 | Review validation; WP30/WP31 | Р-133…Р-137: [ADR-0033](../docs/adr/0033-bounded-slice4b-domain-event-emitters.md), exact call sites, existing grants and locks, G1/G2 exact publication, same-transaction ordering and rollback. |
+
+Р-138 authorizes one bounded implementation PR with tests 1–11 and no
+migration, subject to Р-132…Р-137. The G1 test-side trace includes the
+Review/Result digest divergence case. AV authorizes the exact G1/G2
+amendments. The complete synthetic Event trace gives bounded WP04 evidence.
+Record L and merge require separate approval.
+
 ## Gate E — MVP Completion
 
 | ID | Title | Priority | Depends On | Blocks | Deliverable / Acceptance Criteria |

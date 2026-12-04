@@ -90,6 +90,7 @@ def test_default_review_and_read_only_start_replay(executable):  # noqa: F811
             ("runtime_session.started", reply.session_id),
             ("runtime_session.completed", reply.session_id),
             ("result.produced", reply.result_id),
+            ("result.review_passed", reply.result_id),
         ]
         assert db.get(RuntimeSession, reply.session_id).disposition == "completed"
         assert review.result_id == result.id and review.task_id == result.task_id
