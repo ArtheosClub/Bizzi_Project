@@ -32,6 +32,7 @@ from app.models import (
 from app.services import runtime_execution_service as runner
 from app.services import runtime_review_service as writer
 from app.services.audit_service import AuditService
+from app.services.runtime_adapter import AdapterReply
 from app.services.runtime_contracts import digest
 from tests.slice1_migration import migrate_slice3a, migrate_slice3b
 from tests.test_slice1_runtime_start import scenario  # noqa: F401
@@ -135,13 +136,13 @@ def test_default_review_and_read_only_start_replay(executable):  # noqa: F811
     ],
 )
 def test_empty_lists_record_canonical_failed_review(executable, monkeypatch, fields, expected):  # noqa: F811
-    respond = runner._respond
+    respond = runner._ADAPTER
 
-    def incomplete(envelope):
-        identity, output = respond(envelope)
-        return identity, output | dict.fromkeys(fields, [])
+    def incomplete(envelope, selector):
+        reply = respond(envelope, selector)
+        return AdapterReply(reply.observed_identity, dict(reply.output) | dict.fromkeys(fields, []))
 
-    monkeypatch.setattr(runner, "_respond", incomplete)
+    monkeypatch.setattr(runner, "_ADAPTER", incomplete)
     reply = invoke(executable)
     with executable[1]() as db:
         assert reply.review_state == "recorded" and reply.review_outcome == "failed"

@@ -32,6 +32,7 @@ from app.services.audit_service import (
     decision_audit_content,
     task_outcome_audit_content,
 )
+from app.services.runtime_adapter import AdapterReply
 from app.services.task_outcome_service import _chain_head
 from tests.slice1_migration import migrate_slice3b
 from tests.test_slice1_runtime_start import scenario  # noqa: F401
@@ -207,7 +208,7 @@ def test_refusals_do_not_leave_decision_or_outcome(reviewed, monkeypatch, case):
         if case == "running":
             monkeypatch.setattr(runner, "_execute_bound", lambda *_: None)
         elif case == "failed_later":
-            monkeypatch.setattr(runner, "_respond", lambda _: (None, {}))
+            monkeypatch.setattr(runner, "_ADAPTER", lambda *_: AdapterReply(None, {}))
         elif case == "no_call":
             with sessions.begin() as db:
                 db.get(Model, data.model_id).release = "no-call"

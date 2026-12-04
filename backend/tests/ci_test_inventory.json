@@ -47,6 +47,7 @@
     "tests/test_workspace_membership_model.py",
     "tests/test_workspace_membership_persistence.py",
     "tests/test_workspace_model.py",
-    "tests/test_workspace_persistence.py"
+    "tests/test_workspace_persistence.py",
+    "tests/test_wp26_adapter_seam.py"
   ]
 }
