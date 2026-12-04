@@ -470,11 +470,14 @@ CORPUS_SHA256 = {
     'backend/app/repositories/runtime_conclusion_repository.py': (
         '1c4082cdc5e375daab6f1407ea313a4e0bb037525eb9fc330463067c3f6573d5'
     ),
+    'backend/app/services/runtime_adapter.py': (
+        'd7d61f6940515f0972305a286beaf06659422ac0ae9089269ecceb20a329ae7c'
+    ),
     'backend/app/services/runtime_contracts.py': (
         '4ca4e6acde15946b31fa34fc1dec7abeb2f1199db6f564ef8ed36de88cb33a8f'
     ),
     'backend/app/services/runtime_execution_service.py': (
-        '3dbac853e0eb477998bf7ab72c42de06a826942c7b5c06f388abb9bf40935322'
+        'a1785d99319f0e24a08103f44f33393cfed692949db7078311fd899db00a4e83'
     ),
     'backend/app/services/runtime_result_service.py': (
         'b7f886b054d8dad649a029be09c0606ee9040f472ca68463375f2e77c69e596d'
@@ -487,6 +490,9 @@ CORPUS_SHA256 = {
     ),
     'backend/app/repositories/result_review_repository.py': (
         '0d891ea6ea6b289df068c24db897fe0c75d774b1a9e9e24ff51487ecc558dde4'
+    ),
+    'backend/app/services/synthetic_adapter.py': (
+        '9a67609e221d35ce52014601a4a3468f46bf94f3c40339d70230795f3966d332'
     ),
     'backend/app/services/decision_service.py': (
         '4a26e5c5cb4e8afd31ae2ee6503ec933328eac9cb24f40d41a9ed29363ee507f'
