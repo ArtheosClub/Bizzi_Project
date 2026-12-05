@@ -229,6 +229,8 @@ Default status for all packages in this version: `Planned`.
 | WP03 | MVP Value Hypothesis | P0 | WP02 | WP04 | Measurable user value and success signal defined |
 | WP04 | Acceptance and Demo Criteria | P0 | WP03 | WP05 | End-to-end acceptance checklist and demo script approved |
 
+**2026-07-20 — Gate A status:** WP00–WP04 Approved. Andrew recorded the retrospective PASS for PR #3 at approved commit 4166910 in [Gate A §8](GATE_A/GATE_A_REVIEW_AND_APPROVAL.md#8-project-owner-decision); merge 009ec90.
+
 ## Gate B — Engineering Foundation
 
 | ID | Title | Priority | Depends On | Blocks | Deliverable / Acceptance Criteria |
@@ -1172,7 +1174,7 @@ The internal service may be imported and invoked only by its synthetic tests out
 | WP31 | The journey shows linked attempt, Result and Task outcome, including rework followed by a fresh attempt. |
 | WP32 | The in-process automated B path and the approved fixture equivalence evidence this internal demonstration. |
 
-These statuses apply to the internal synthetic venue. The dependency table, product-runtime admissions, separate Gate A decision and §08 MVP exit criteria remain in force.
+These statuses apply to the internal synthetic venue. The dependency table, product-runtime admissions, separate Gate A decision and §08 MVP exit criteria remain in force. The separate Gate A decision is the [recorded Owner PASS of 2026-07-20](GATE_A/GATE_A_REVIEW_AND_APPROVAL.md#8-project-owner-decision).
 
 ### Amendment approval records A-31–A-35 and the WP28 Result (packet AL)
 

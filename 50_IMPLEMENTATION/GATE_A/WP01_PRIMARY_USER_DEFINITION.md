@@ -1,7 +1,7 @@
 # WP01 — Primary User Definition
 
 Version: 1.0  
-Status: Proposed for Retrospective Approval  
+Status: Approved  
 Gate: A — Product Definition  
 Priority: P0  
 Depends On: WP00  
