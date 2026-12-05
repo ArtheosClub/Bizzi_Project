@@ -1156,6 +1156,24 @@ The internal service may be imported and invoked only by its synthetic tests out
 | WP31 | Task and Session Completion | P0 | WP21, WP30 | WP32 | Task/session statuses close consistently with result references |
 | WP32 | Internal End-to-End Demo | P0 | WP23–WP31 | WP33–WP39 | Full scenario runs from request to visible approved result |
 
+
+**2026-12-05 — Gate D accepted for the internal synthetic venue.** Р-165–Р-167 apply to the bounded B workflow on `024ec87f8e0f72d86dfa4ca65cf3aa5f947f256b`, visibility (a). OI-001 is Closed under OIR-01 Mechanism 2. Evidence is recorded in [WP04 §6](GATE_A/WP04_ACCEPTANCE_AND_DEMO_CRITERIA.md#6-evidence-register). Owner record `BIZZI-OWNER-PACKETS-BG-BH-R164-R168-2026-12-05`, confirmation `BIZZI-OWNER-CONFIRMATION-Q383-OI001-2026-12-05`, and `workflow_BIZZI/2026-12-05_gate_d_acceptance/GATE_D_ACCEPTANCE_MAP_2026-12-05_rev3.md` (SHA-256 `902195ff6d761745f1d84a77dd24965bb521a86216cb68f44b5cd866141d3e36`).
+
+| WP | Evidence status in this venue |
+|---|---|
+| WP23 | Test-verifier HTTP intake creates the scoped object and Task. |
+| WP24 | Exact-one AgentDefinition selection is evidenced by the persisted attempt binding. |
+| WP25 | P1 assembles the immutable source-linked ContextPackage. |
+| WP26 | The provider-neutral seam returns structured deterministic test output. Product-runtime WP26 remains open and P is unselected. |
+| WP27 | The synthetic attempt executes with one-use dispatch and durable conclusion. |
+| WP28 | The validated Result uses the documentary WP28 field mapping. |
+| WP29 | The bounded single Workspace owner can approve, reject or request rework. D-27 reopens at the earlier of a second eligible role and any non-test use. |
+| WP30 | The Decision and bounded Domain Events and audits are durable. RuntimeEvent obligations keep their separate conditions. |
+| WP31 | The journey shows linked attempt, Result and Task outcome, including rework followed by a fresh attempt. |
+| WP32 | The in-process automated B path and the approved fixture equivalence evidence this internal demonstration. |
+
+These statuses apply to the internal synthetic venue. The dependency table, product-runtime admissions, separate Gate A decision and §08 MVP exit criteria remain in force.
+
 ### Amendment approval records A-31–A-35 and the WP28 Result (packet AL)
 
 Owner record `BIZZI-OWNER-PACKET-AL-R87-R93-2026-12-02`, receipt SHA-256 `6ead5ed311277a55fd839f8f2bc4a1799d1abd646cdab5387ba4a0611ae37866`, Q-279 RECORDING VERIFIED. Approved slice 2b scope rev3 SHA-256 `4f49f5754c482e89b3634ae5771cdcd4bc07502f09d73924c0967abc91f0ad47` (Q-276 APPROVE), based on the verified 2a merge `3539e32a02ff89349f3c70e2e47c3b549551a7fa`. Р-93 authorizes one PR with the checklist recorded before editing. Record L and merge require separate admission.

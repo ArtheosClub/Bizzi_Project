@@ -62,6 +62,8 @@ Owner decision Р-27 (`BIZZI-OWNER-PACKET-N-R27-R28-2026-11-29`), 2026-11-29. Ex
 
 **2026-11-30:** ADW-05 Stage 1 is published (`00_ARCHITECTURE/05_RUNTIME/AGENT_RUNTIME.md`). For the published Stage 1 this supersedes "ADW-05 remains unwritten" above; for identity semantics it supersedes "provisional target shape" (GC-001 A semantics ratified at Tier 2; realization still deferred, D-15); and it supersedes "pending confirmation" for MS-012, now confirmed as provider-adapter transport only, with later scope approval still required. MS-012 remains Draft. MS-007 remains deferred; OI-001 remains Open; module fields unchanged. Owner decision Р-40 (`BIZZI-OWNER-PACKET-V-R40-2026-11-30`), 2026-11-30. External adopted source `workflow_BIZZI/2026-11-26_audit/DRAFT_ADW05_BLOCK4_RESOLUTION_CONFIGURATION_TOOLS_CONTEXT_2026-11-30_rev2.md`, SHA-256 `08fe498c04fbe09e9769a8b36978492066cfe12200f6cc998bcc4324f983a762`. Recording receipt SHA-256 `4c3a24652d708c9cb22ea60af3adf316642fab507aeb61d271eada00e2a99330`.
 
+**2026-12-05:** OI-001 is Closed by the verified Owner decision (Р-166). The MS-007 post-MVP deferral continues. Its module status, dependencies and ownership are unchanged. Owner record `BIZZI-OWNER-PACKETS-BG-BH-R164-R168-2026-12-05`, confirmation `BIZZI-OWNER-CONFIRMATION-Q383-OI001-2026-12-05`, and `workflow_BIZZI/2026-12-05_gate_d_acceptance/GATE_D_ACCEPTANCE_MAP_2026-12-05_rev3.md` (SHA-256 `902195ff6d761745f1d84a77dd24965bb521a86216cb68f44b5cd866141d3e36`).
+
 The remaining eleven modules are unaffected by that deferral.
 
 ---
