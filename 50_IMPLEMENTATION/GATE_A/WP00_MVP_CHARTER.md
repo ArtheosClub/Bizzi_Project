@@ -1,7 +1,7 @@
 # WP00 — MVP Charter
 
 Version: 1.0  
-Status: Proposed for Retrospective Approval  
+Status: Approved  
 Gate: A — Product Definition  
 Priority: P0  
 Owner: Project Owner  
@@ -86,4 +86,4 @@ Gate A defines the product and acceptance contract. Gate B may provide infrastru
 
 ## 8. Approval Record
 
-This charter is prepared for retrospective Gate A approval because Gate B was implemented before the Gate A artifact set was formally completed. Retrospective approval validates product intent without rewriting or invalidating the already completed engineering foundation.
+The Project Owner approved this charter on 2026-07-20 as part of the retrospective Gate A PASS ([Owner decision](GATE_A_REVIEW_AND_APPROVAL.md#8-project-owner-decision)). Retrospective approval validates product intent without rewriting or invalidating the already completed engineering foundation.
