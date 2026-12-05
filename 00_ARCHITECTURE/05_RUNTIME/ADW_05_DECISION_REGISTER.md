@@ -54,6 +54,8 @@ Each block was drafted by Claude and reviewed cross-system by Codex: charter Q-1
 
 Stage 1 closes (charter §5.3) when all of the following hold: (1) the four block decisions are approved and recorded (§1, verified); (2) the chapter and this register are published together and consistent; (3) the §4 crosswalk is usable; (4) every deferred question carries an owner and a closure condition (§4 item 9). **Until this publication is merged, Stage 1 is not yet closed.** Closure does not resolve OI-001 (Р-27 D5), complete or close any WP, authorize a provider or close Gate D.
 
+**2026-12-05 — Stage 2 disposition (Р-166).** Owner record `BIZZI-OWNER-PACKETS-BG-BH-R164-R168-2026-12-05`, confirmation `BIZZI-OWNER-CONFIRMATION-Q383-OI001-2026-12-05`, and `workflow_BIZZI/2026-12-05_gate_d_acceptance/GATE_D_ACCEPTANCE_MAP_2026-12-05_rev3.md` (SHA-256 `902195ff6d761745f1d84a77dd24965bb521a86216cb68f44b5cd866141d3e36`). The adopted disposition is `workflow_BIZZI/2026-12-05_gate_d_acceptance/OI001_CLOSURE_DOSSIER_2026-12-05_rev2.md` §4 (SHA-256 `ccf608aca13bbafcc56349a0aad3bef5561faa44ae8e21e0df2f4737a762b81c`). Stage 2 remains open with the owners and reopen conditions in the adopted block tables and chapter §12. Prior work discharges only its exact approved scope.
+
 ## Canonical-text rule
 
 The canonical normative text of each decision is its adopted external source pinned in §1. The chapter restates it for navigation. If the chapter or this register conflicts with an adopted source, the adopted source controls and the chapter or register must be corrected.

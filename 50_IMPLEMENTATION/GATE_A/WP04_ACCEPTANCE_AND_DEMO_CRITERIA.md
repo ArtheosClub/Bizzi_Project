@@ -185,3 +185,12 @@ Future Gate D/E review must record:
 - project-owner decision;
 - open non-blocking observations;
 - links to defects or follow-up WPs.
+
+### Gate D evidence — internal synthetic venue
+
+- **Commit** `024ec87f8e0f72d86dfa4ca65cf3aa5f947f256b`. **Deployment reference: N/A — in-process bounded synthetic tests; Compose health and migration evidence are separate**.
+- **Integration run** [47434370780](https://github.com/ArtheosClub/Bizzi_Project/actions/runs/47434370780), exact native main CI. Backend 1,438 passed, mandatory partition and zero-skip PASS. Compose independently proved health and migration `wp29_01` in the admitted CI profile.
+- **Demo date** 2026-12-04 (CI run). **Reviewers** Claude Q-376, Q-378 and Q-383, Codex Q-379 and Q-380.
+- **Owner decision** Р-165 accepts the inventory-review fixture and WP04 evidence crosswalk for this venue. Р-166 closes OI-001 by verified decision. Р-167 accepts Gate D for the internal synthetic venue. Owner record `BIZZI-OWNER-PACKETS-BG-BH-R164-R168-2026-12-05`, confirmation `BIZZI-OWNER-CONFIRMATION-Q383-OI001-2026-12-05`, and `workflow_BIZZI/2026-12-05_gate_d_acceptance/GATE_D_ACCEPTANCE_MAP_2026-12-05_rev3.md` (SHA-256 `902195ff6d761745f1d84a77dd24965bb521a86216cb68f44b5cd866141d3e36`).
+- **Observations** Q-376 N1–N5 remain non-blocking (event-name lookup by catalog order, indirect read authorization selection, lazy Engine creation before token check, post-load Event cap, and RC's CI visibility via Codex evidence). The literal WP02 quotation-delay example remains a separate product check.
+- **Follow-ups** Map rev3 §4 preserves C2 (WP16/G01 and route enablement), A-14, A-12/ADR-0018, ADR-0017 P4, D-26/D-27/D-28, and D-15/Р-27 D2/D4 at their own triggers. This record concerns the internal synthetic venue and leaves the Gate A approval status and §08 MVP exit outside its scope.

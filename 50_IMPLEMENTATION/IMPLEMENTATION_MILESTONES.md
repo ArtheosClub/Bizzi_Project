@@ -69,8 +69,7 @@ rule, and a valid context package is assembled for it.
 test) LLM provider inside a controlled session and produces a structured
 recommendation with a confidence score. This is the milestone that makes
 Bizzi more than a CRUD application with an approval step.
-**Status**: 🔴 Gated — depends on M3 and M5; WP26 additionally has a
-direct, non-transitive dependency on GC-001/ADW-05.
+**Internal synthetic venue:** accepted; controlled execution and structured test recommendation evidenced. The M3/M5 and GC-001/ADW-05 dependencies remain for broader admission.
 
 ## M7 — Human Approval and Decision
 
@@ -78,7 +77,7 @@ direct, non-transitive dependency on GC-001/ADW-05.
 **Demonstrable outcome**: a human approver reviews the AI's
 recommendation and approves, rejects, or requests rework; the decision
 and its associated events/audit records are persisted.
-**Status**: 🔴 Gated — depends on M6.
+**Internal synthetic venue:** accepted; human Decision with audit and Events evidenced. Dependency M6 remains.
 
 ## M8 — Completion and Demo
 
@@ -87,7 +86,7 @@ and its associated events/audit records are persisted.
 the complete scenario — Workspace → Enterprise Object → Task → AI
 Analysis → Decision → Completion — runs end to end and is demonstrable
 to the Project Owner. This is the Gate D exit milestone.
-**Status**: 🔴 Gated — depends on M7.
+**Internal synthetic venue:** accepted; in-process WP32 B demonstration with operator-observable API under (a). Dependency M7 remains.
 
 ---
 
@@ -101,9 +100,11 @@ to the Project Owner. This is the Gate D exit milestone.
 | M3 | Agent defined; events/audit/context wired | 🔴 | GC-001, ADW-05 |
 | M4 | Business request submitted via API | 🟢 | M1, M2 |
 | M5 | Task assigned; context assembled | 🔴 | M3 |
-| M6 | Agent executes; recommendation produced | 🔴 | M3, M5 |
-| M7 | Human approves/rejects; decision recorded | 🔴 | M6 |
-| M8 | Full scenario demoable | 🔴 | M7 |
+| M6 | Agent executes; recommendation produced | Accepted in the internal synthetic venue | M3, M5 |
+| M7 | Human approves/rejects; decision recorded | Accepted in the internal synthetic venue | M6 |
+| M8 | Full scenario demoable | Accepted in the internal synthetic venue | M7 |
+
+**2026-12-05 — M6–M8 evidence:** [WP04 §6](GATE_A/WP04_ACCEPTANCE_AND_DEMO_CRITERIA.md#6-evidence-register) and CI run 47434370780 on `024ec87f`. The scoped acceptance leaves product-runtime WP26 and later use conditions open. Owner record `BIZZI-OWNER-PACKETS-BG-BH-R164-R168-2026-12-05`, confirmation `BIZZI-OWNER-CONFIRMATION-Q383-OI001-2026-12-05`, and `workflow_BIZZI/2026-12-05_gate_d_acceptance/GATE_D_ACCEPTANCE_MAP_2026-12-05_rev3.md` (SHA-256 `902195ff6d761745f1d84a77dd24965bb521a86216cb68f44b5cd866141d3e36`). The original sequencing assessment follows for historical context.
 
 Five of nine milestones (M0, M1, M2, M4, and the parallelizable half of
 M3) are buildable today. The remaining four are sequentially gated behind

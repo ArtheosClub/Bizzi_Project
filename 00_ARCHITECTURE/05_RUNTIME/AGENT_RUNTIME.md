@@ -135,7 +135,11 @@ The WP17 N-only deferral stays confined to N and supplies no permission.
 
 Stage 1 closes (charter §5.3) when **all** of the following hold: (1) the four block decisions are approved and recorded (Р-37 to Р-40, verified); (2) this chapter and the register are published together and consistent; (3) the register's ten-output crosswalk is usable; (4) every deferred question carries an owner and a closure condition (§12 with the indexed block tables). Until this publication is merged, Stage 1 is **not yet closed**. Closure does **not** resolve OI-001 (Р-27 D5: a recorded GC-001 disposition, applicable accepted Stage 1 decisions, an explicit Owner-approved Stage 2 deferred-work disposition and a closure reference with authority and verification), complete any WP, authorize a provider or close Gate D.
 
+**2026-12-05:** The separate Stage 2 disposition is recorded in §12. Owner record `BIZZI-OWNER-PACKETS-BG-BH-R164-R168-2026-12-05`, confirmation `BIZZI-OWNER-CONFIRMATION-Q383-OI001-2026-12-05`, and `workflow_BIZZI/2026-12-05_gate_d_acceptance/GATE_D_ACCEPTANCE_MAP_2026-12-05_rev3.md` (SHA-256 `902195ff6d761745f1d84a77dd24965bb521a86216cb68f44b5cd866141d3e36`).
+
 ## 12. Deferred questions
+
+**2026-12-05 — Stage 2 disposition (Р-166).** Owner record `BIZZI-OWNER-PACKETS-BG-BH-R164-R168-2026-12-05`, confirmation `BIZZI-OWNER-CONFIRMATION-Q383-OI001-2026-12-05`, and `workflow_BIZZI/2026-12-05_gate_d_acceptance/GATE_D_ACCEPTANCE_MAP_2026-12-05_rev3.md` (SHA-256 `902195ff6d761745f1d84a77dd24965bb521a86216cb68f44b5cd866141d3e36`). The adopted disposition is `workflow_BIZZI/2026-12-05_gate_d_acceptance/OI001_CLOSURE_DOSSIER_2026-12-05_rev2.md` §4 (SHA-256 `ccf608aca13bbafcc56349a0aad3bef5561faa44ae8e21e0df2f4737a762b81c`). Stage 2 remains open with the owners and reopen conditions in the adopted block tables and chapter §12. Prior work discharges only its exact approved scope. See §11 for Stage 1 closure.
 
 The authoritative deferred inventories are the adopted tables, incorporated by reference: **Block 1 §5, Block 2 §7, Block 3 §8, Block 4 §8**, together with Block 3 §5 (open implementation prerequisites per operation). They are consolidated below with their adopted owners and closure conditions.
 
