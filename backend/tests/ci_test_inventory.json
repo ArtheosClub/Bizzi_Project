@@ -38,6 +38,7 @@
     "tests/test_slice3b_decision.py",
     "tests/test_slice4a_events.py",
     "tests/test_slice4b_events.py",
+    "tests/test_supabase_verifier.py",
     "tests/test_synthetic_execution_boundary.py",
     "tests/test_task_model.py",
     "tests/test_task_persistence.py",
