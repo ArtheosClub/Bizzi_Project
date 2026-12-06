@@ -82,3 +82,4 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0033](0033-bounded-slice4b-domain-event-emitters.md) | Bounded slice 4b Review and Decision Event emitters | Accepted |
 | [0034](0034-bounded-wp26-provider-neutral-seam.md) | Bounded WP26 provider-neutral seam | Accepted |
 | [0035](0035-bounded-task-journey-api-and-read.md) | Bounded Task journey API and Task read | Accepted |
+| [0036](0036-d2-p1-provider-model-catalog-exception.md) | D2-1 Provider and Model catalog exception | Accepted |

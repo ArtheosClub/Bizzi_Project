@@ -22,6 +22,7 @@ from app.models import (
     RuntimeSession,
     RuntimeStartIdempotency,
     RuntimeStartTransition,
+    WorkspaceProviderConfiguration,
 )
 from app.services import runtime_contracts as contracts
 from app.services import runtime_execution_service as runner
@@ -37,9 +38,19 @@ def executable(scenario):  # noqa: F811
     _, sessions, fixture, _, _ = scenario
     kind, key, model, release = contracts.TARGET
     with sessions.begin() as db:
+        config = db.scalars(select(WorkspaceProviderConfiguration).where(
+            WorkspaceProviderConfiguration.workspace_id == fixture.actor.workspace_id,
+            WorkspaceProviderConfiguration.provider_id == fixture.provider_id,
+        )).one()
+        config_fields = {name: getattr(config, name) for name in (
+            "id", "workspace_id", "provider_id", "enabled", "credentials_reference",
+        )}
+        db.delete(config)
+        db.flush()
         db.execute(
             update(Provider).where(Provider.id == fixture.provider_id).values(kind=kind, key=key)
         )
+        db.add(WorkspaceProviderConfiguration(provider_kind=kind, **config_fields))
         db.execute(
             update(Model).where(Model.id == fixture.model_id).values(key=model, release=release)
         )
@@ -428,7 +439,7 @@ def test_projection_rejects_bad_definition_or_value(mutation):
 def test_downgrade_refuses_binding(executable, monkeypatch):
     from sqlalchemy.exc import DBAPIError
 
-    from tests.slice1_migration import migrate_slice2a
+    from tests.slice1_migration import migrate_d2_1, migrate_slice2a
 
     def interrupt(*args, **kwargs):
         raise RuntimeError("after start")
@@ -439,7 +450,6 @@ def test_downgrade_refuses_binding(executable, monkeypatch):
     _, sessions, _, _, _ = executable
     with sessions.begin() as db:
         # Isolate a binding as the sole downgrade refusal criterion.
-        db.execute(update(Provider).values(kind="synthetic_no_call"))
         row = db.scalar(select(RuntimeStartTransition))
         row.e1_pin = {k: v for k, v in row.e1_pin.items() if k != "provider_kind"}
         row.projection_definition = None
@@ -448,6 +458,8 @@ def test_downgrade_refuses_binding(executable, monkeypatch):
         db.flush()
         with pytest.raises(DBAPIError, match="Downgrade would discard slice 2a evidence"):
             with db.connection().begin_nested():
+                migrate_d2_1(db.connection())
+                db.execute(update(Provider).values(kind="synthetic_no_call"))
                 migrate_slice2a(db.connection())
         assert row.dispatch_invocation_id is not None
 

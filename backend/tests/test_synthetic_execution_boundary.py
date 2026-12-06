@@ -371,6 +371,10 @@ def test_compose_refuses_business_factory_provider_and_session(monkeypatch):
 
 # Fixed bounded corpus: any changed/new source must be reviewed, never silently classified.
 CORPUS_SHA256 = {
+    "backend/app/repositories/spend_ledger_repository.py":
+        "2b66725f841b52bb5220e63d44ff6a9a34faf0470c7bf0db5d63433f606f6e60",
+    "backend/app/services/spend_ledger_service.py":
+        "e0ce697f779ef45bbb9e83d7dd72d4186c4b6aca5d3435fc2281fc43146618d3",
     'backend/app/services/task_view_service.py': (
         'f1f0b9066c2e315d8c00ecd4c4b6a0e9f8441c61029ca09c971484712ab4c195'),
     'backend/app/api/task_journey.py': (
@@ -509,6 +513,24 @@ CORPUS_SHA256 = {
     ),
 }
 DELEGATED_CALLERS = {
+    "spend_ledger_repository.admission_closed": {"spend_ledger_service.reserve"},
+    "spend_ledger_repository.ensure_month": {"spend_ledger_service.reserve"},
+    "spend_ledger_repository.insert_reservation": {"spend_ledger_service.reserve"},
+    "spend_ledger_repository.lock_month": {
+        "spend_ledger_service.change", "spend_ledger_service.reserve",
+    },
+    "spend_ledger_repository.lock_reservation": {
+        "spend_ledger_service.change", "spend_ledger_service.reserve",
+    },
+    "spend_ledger_repository.lock_scope": {
+        "spend_ledger_service.change", "spend_ledger_service.reserve",
+    },
+    "spend_ledger_repository.reservation_month": {
+        "spend_ledger_service.change", "spend_ledger_service.reserve",
+    },
+    "spend_ledger_repository.valid_start": {
+        "spend_ledger_service.change", "spend_ledger_service.reserve",
+    },
     "agent_definition_repository.add": {"agent_definition_service.create_agent_definition"},
     "user_repository.get_by_auth_identity": {
         "identity_service.IdentityService.resolve_actor_context"

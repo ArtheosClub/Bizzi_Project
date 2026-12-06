@@ -2,7 +2,14 @@
 
 from uuid import UUID, uuid4
 
-from sqlalchemy import Boolean, CheckConstraint, ForeignKey, String
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    ForeignKeyConstraint,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -15,8 +22,10 @@ class Provider(Base):
     __tablename__ = "providers"
     __table_args__ = (
         CheckConstraint(
-            "kind IN ('synthetic_no_call', 'synthetic_deterministic')", name="synthetic_kind"
+            "kind IN ('synthetic_no_call', 'synthetic_deterministic', 'openai_responses')",
+            name="catalog_kind",
         ),
+        UniqueConstraint("id", "kind", name="uq_providers_id_kind"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -26,6 +35,10 @@ class Provider(Base):
 
 class Model(Base):
     __tablename__ = "models"
+    __table_args__ = (
+        UniqueConstraint("provider_id", "key", "release", name="uq_models_provider_key_release"),
+        CheckConstraint(r"release ~ '\S'", name="release_nonblank"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     provider_id: Mapped[UUID] = mapped_column(ForeignKey("providers.id"))
@@ -35,11 +48,25 @@ class Model(Base):
 
 class WorkspaceProviderConfiguration(Base):
     __tablename__ = "workspace_provider_configurations"
-    __table_args__ = (CheckConstraint("credentials_reference IS NULL", name="no_credentials"),)
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["provider_id", "provider_kind"],
+            ["providers.id", "providers.kind"],
+            name="fk_workspace_provider_configurations_provider_kind",
+            ondelete="RESTRICT",
+            onupdate="RESTRICT",
+        ),
+        CheckConstraint(
+            "credentials_reference IS NULL OR (provider_kind = 'openai_responses' "
+            "AND credentials_reference ~ '^secretref:[a-z0-9_]{1,64}$')",
+            name="credential_shape",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id"), index=True)
     provider_id: Mapped[UUID] = mapped_column(ForeignKey("providers.id"))
+    provider_kind: Mapped[str] = mapped_column(String(32))
     enabled: Mapped[bool] = mapped_column(Boolean)
     credentials_reference: Mapped[str | None] = mapped_column(String(128))
 

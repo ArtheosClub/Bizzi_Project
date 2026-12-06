@@ -100,7 +100,8 @@ def scenario(execution_policy, verifier):
                     workspace_id=workspace.id, agent_definition_id=definition, model_id=model.id
                 ),
                 WorkspaceProviderConfiguration(
-                    workspace_id=workspace.id, provider_id=provider.id, enabled=True
+                    workspace_id=workspace.id, provider_id=provider.id,
+                    provider_kind=provider.kind, enabled=True
                 ),
             )
         )
@@ -273,7 +274,8 @@ def test_selection_and_resolution_fail_closed(scenario, case):
         else:
             db.add(
                 WorkspaceProviderConfiguration(
-                    workspace_id=f.actor.workspace_id, provider_id=f.provider_id, enabled=True
+                    workspace_id=f.actor.workspace_id, provider_id=f.provider_id,
+                    provider_kind=db.get(Provider, f.provider_id).kind, enabled=True
                 )
             )
     assert invoke(scenario).status == StartStatus.REFUSED
@@ -376,11 +378,12 @@ def test_first_writer_audit_requires_persisted_exact_workspace(scenario, subject
 def test_credentials_and_mixed_audit_paths_are_refused(scenario):
     _, sessions, f, _, _ = scenario
     with sessions.begin() as db:
-        with pytest.raises(IntegrityError, match="no_credentials"), db.begin_nested():
+        with pytest.raises(IntegrityError, match="credential_shape"), db.begin_nested():
             db.add(
                 WorkspaceProviderConfiguration(
                     workspace_id=f.actor.workspace_id,
                     provider_id=f.provider_id,
+                    provider_kind=db.get(Provider, f.provider_id).kind,
                     enabled=True,
                     credentials_reference="invalid-fixture-placeholder",
                 )
