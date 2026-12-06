@@ -13,6 +13,7 @@ import pytest
 
 APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
+    "app.core.supabase_verifier": set(),
     "app.services.agent_definition_service": {"app.services.agent_definition_service"},
     "app.repositories.agent_definition_repository": {
         "app.services.agent_definition_service",
@@ -272,6 +273,26 @@ def test_production_import_boundary_and_required_target_presence():
         for target in sorted(violations(path.read_text(), module, package=package)):
             failures.append(f"{path.relative_to(APP.parent)} imports {target}")
     assert not failures, "\n".join(failures)
+
+
+def test_supabase_verifier_outgoing_imports():
+    tree = ast.parse((APP / "core/supabase_verifier.py").read_text())
+    imports = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imports.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0
+            imports.update(f"{node.module}.{alias.name}" for alias in node.names)
+    assert imports == {
+        "base64", "binascii", "hashlib", "json", "os", "re", "stat", "time",
+        "__future__.annotations", "collections.abc.Callable", "dataclasses.dataclass",
+        "pathlib.Path", "typing.TYPE_CHECKING",
+        "urllib.parse.urlsplit", "cryptography.hazmat.primitives.asymmetric.ec",
+        "jwt.api_jws.decode_complete", "jwt.exceptions.InvalidTokenError",
+        "app.core.authentication.VerifiedIdentity", "app.core.config.Settings",
+        "app.core.errors.UnauthenticatedError",
+    }
 
 
 @pytest.mark.parametrize("pair", ["task", "enterprise_object"])
