@@ -167,6 +167,56 @@ def test_runtime_session_access_stays_within_a24_a27_a50_and_audit():
         "runtime_session.failed",
         "subject_kind IN ('Task', 'RuntimeSession', 'Result', 'Decision')",
     }
+    def exact_node(nodes, source):
+        expected = ast.dump(ast.parse(source).body[0])
+        matches = [node for node in nodes if ast.dump(node) == expected]
+        assert len(matches) == 1, source
+        return matches[0]
+
+    def ledger_references(module, tree):
+        if module == "models/spend_ledger.py":
+            reservation, = [
+                node for node in tree.body
+                if isinstance(node, ast.ClassDef) and node.name == "SpendReservation"
+            ]
+            column = exact_node(reservation.body, """
+runtime_session_id: Mapped[UUID] = mapped_column(
+    ForeignKey("runtime_sessions.id", ondelete="RESTRICT", onupdate="RESTRICT"),
+    primary_key=True,
+)
+""")
+            return {node for node in ast.walk(column)
+                    if isinstance(node, ast.Constant) and node.value == "runtime_sessions.id"}
+        if module == "repositories/spend_ledger_repository.py":
+            imported = exact_node(
+                tree.body, "from app.models.runtime_session import RuntimeSession"
+            )
+            functions = [
+                node for node in tree.body
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and node.name == "valid_start"
+            ]
+            assert len(functions) == 1
+            lookup = exact_node(functions, """
+def valid_start(session: Session, workspace_id: UUID, runtime_session_id: UUID) -> bool:
+    require_session(session)
+    return (
+        session.scalar(
+            select(RuntimeSession.id)
+            .join(RuntimeStartTransition, RuntimeStartTransition.session_id == RuntimeSession.id)
+            .where(
+                RuntimeSession.id == runtime_session_id,
+                RuntimeSession.workspace_id == workspace_id,
+                RuntimeStartTransition.workspace_id == workspace_id,
+                RuntimeStartTransition.to_phase == "running",
+            )
+        )
+        is not None
+    )
+""")
+            return {*ast.walk(imported), *ast.walk(lookup)}
+        return set()
+
     for path in root.rglob("*.py"):
         module = path.relative_to(root).as_posix()
         if module in {
@@ -187,8 +237,9 @@ def test_runtime_session_access_stays_within_a24_a27_a50_and_audit():
             if isinstance(owner, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
             and ast.get_docstring(owner) is not None
         }
+        allowed_ledger_references = ledger_references(module, tree)
         for node in ast.walk(tree):
-            if node in docstrings:
+            if node in docstrings or node in allowed_ledger_references:
                 continue
             if module == "models/__init__.py":
                 if (

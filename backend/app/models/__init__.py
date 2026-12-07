@@ -30,6 +30,7 @@ from app.models.runtime_conclusion import (
 )
 from app.models.runtime_session import RuntimeSession
 from app.models.runtime_start import RuntimeStartIdempotency, RuntimeStartTransition
+from app.models.spend_ledger import SpendMonth, SpendReservation
 from app.models.synthetic_catalog import (
     AgentConfiguration,
     Model,
@@ -61,6 +62,8 @@ __all__ = [
     "RuntimeSession",
     "RuntimeStartIdempotency",
     "RuntimeStartTransition",
+    "SpendMonth",
+    "SpendReservation",
     "Task",
     "TaskOutcomeRecord",
     "User",

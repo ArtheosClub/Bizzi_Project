@@ -13,6 +13,8 @@ import pytest
 
 APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
+    "app.services.spend_ledger_service": set(),
+    "app.repositories.spend_ledger_repository": {"app.services.spend_ledger_service"},
     "app.core.supabase_verifier": set(),
     "app.services.agent_definition_service": {"app.services.agent_definition_service"},
     "app.repositories.agent_definition_repository": {
