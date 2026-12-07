@@ -1,5 +1,6 @@
 """HTTP admission and transport mapping for the bounded Task journey."""
 
+import re
 from typing import Annotated
 from uuid import UUID
 
@@ -15,7 +16,14 @@ from app.core.preproduction_guard import ExecutionPolicy
 from app.core.request_context import get_request_id
 from app.db.session import get_engine
 from app.schemas.business_request_intake import MAX_BODY_BYTES
-from app.schemas.task_journey import DecisionInput, DecisionOutput, RunReply, TaskView
+from app.schemas.task_journey import (
+    DecisionInput,
+    DecisionOutput,
+    InvalidTaskPageToken,
+    RunReply,
+    TaskListPage,
+    TaskView,
+)
 from app.services.decision_service import decide_for_token
 from app.services.runtime_execution_service import start_and_execute
 from app.services.task_view_service import TaskViewService
@@ -193,3 +201,29 @@ def read_task(request: Request, db: EngineDependency, verifier: VerifierDependen
         request_id=get_request_id() or "",
         task_id=_task_id(request),
     )
+
+
+@router.get("/tasks", response_model=TaskListPage)
+def list_tasks(
+    request: Request, db: EngineDependency, verifier: VerifierDependency,
+) -> TaskListPage:
+    bearer = _token(request, verifier)
+    params: dict[str, str] = {}
+    for key, value in request.query_params.multi_items():
+        if key not in {"page_size", "page_token"} or key in params:
+            raise _invalid("query", "parameters", "Invalid Task list parameters")
+        params[key] = value
+    size = params.get("page_size", "20")
+    if re.fullmatch(r"[1-9][0-9]?", size) is None or int(size) > 50:
+        raise _invalid("query", "page_size", "Invalid page size")
+    page_token = params.get("page_token")
+    if page_token is not None and not 1 <= len(page_token) <= 512:
+        raise _invalid("query", "page_token", "Invalid page token")
+    engine, policy = db
+    try:
+        return TaskViewService.list(
+            engine, policy, verifier, token=bearer, request_id=get_request_id() or "",
+            page_size=int(size), page_token=page_token,
+        )
+    except InvalidTaskPageToken:
+        raise _invalid("query", "page_token", "Invalid page token") from None

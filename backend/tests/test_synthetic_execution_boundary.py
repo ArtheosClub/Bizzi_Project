@@ -386,9 +386,9 @@ CORPUS_SHA256 = {
     "backend/app/services/spend_ledger_service.py":
         "e0ce697f779ef45bbb9e83d7dd72d4186c4b6aca5d3435fc2281fc43146618d3",
     'backend/app/services/task_view_service.py': (
-        'f1f0b9066c2e315d8c00ecd4c4b6a0e9f8441c61029ca09c971484712ab4c195'),
+        'd75c19419a1cd0dd74bc356e0a745240216567bcf86db9865529c681f8360842'),
     'backend/app/api/task_journey.py': (
-        '94f7f7648845b4329d08c53d086b4d63e13dc6499002ee5366351c153e53537c'),
+        'a13a4a882f186112a15338ea1b84d9e83f4160d2dfd33ae0c3649ad0a5d1b8a9'),
     'backend/app/api/__init__.py': (
         'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
     ),
@@ -465,7 +465,7 @@ CORPUS_SHA256 = {
         'dfb0b7e22b3f1d29f470e7d037feb770cf12062e67b2a26eee905e6dd62a6b80'
     ),
     'backend/app/repositories/context_source_repository.py': (
-        '089a130b9a95cc1691063b4bab9d61286d1ad164bc409e1e66ade29dee6d70d9'
+        '21d196f36aa76759a8e1451285552b8ebc8298035b19061ed96f4526d2e7bb5e'
     ),
     'backend/app/repositories/runtime_start_repository.py': (
         '1f9ec7dfc59c0e4313eaac8c198d1b4d4afbc698d55ec8587882d67a838d636e'
@@ -605,6 +605,7 @@ DELEGATED_CALLERS = {
         "runtime_result_service._insert", "runtime_review_service._insert",
     },
     "context_source_repository.read_source": {"task_view_service.TaskViewService.read"},
+    "context_source_repository.list_tasks": {"task_view_service.TaskViewService.list"},
     "runtime_start_repository.list_for_task": {"task_view_service.TaskViewService.read"},
     "result_repository.find": {
         "task_view_service.TaskViewService.read", "runtime_result_service._lookup",
