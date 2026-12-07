@@ -96,10 +96,10 @@ _TASK_VIEW = "app.services.task_view_service"
 _JOURNEY_SERVICE_CALLS = {
     "app.services.runtime_execution_service": {"start_and_execute"},
     "app.services.decision_service": {"decide_for_token"},
-    _TASK_VIEW: {"TaskViewService.read", "TaskViewService"},
+    _TASK_VIEW: {"TaskViewService.read", "TaskViewService.list", "TaskViewService"},
 }
 _VIEW_READS = {
-    "context_source_repository": {"read_task", "read_source"},
+    "context_source_repository": {"read_task", "read_source", "list_tasks"},
     "decision_repository": {"decision", "history"},
     "event_repository": {"list_for_task"},
     "result_repository": {"find"},

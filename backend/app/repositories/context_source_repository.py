@@ -1,8 +1,9 @@
 """Workspace-scoped lock reads for S4c. Authorization belongs to the reader."""
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.preproduction_guard import require_session
@@ -46,3 +47,22 @@ def read_source(session: Session, workspace_id: UUID, source_id: UUID) -> Enterp
         EnterpriseObject.workspace_id == workspace_id,
         EnterpriseObject.type == "business_request",
     ))
+
+
+def list_tasks(
+    session: Session,
+    workspace_id: UUID,
+    *,
+    after: tuple[datetime, UUID] | None,
+    limit: int,
+) -> list[tuple[UUID, str, datetime]]:
+    require_session(session)
+    query = select(Task.id, Task.phase, Task.created_at).where(Task.workspace_id == workspace_id)
+    if after is not None:
+        created_at, task_id = after
+        query = query.where(or_(
+            Task.created_at < created_at,
+            and_(Task.created_at == created_at, Task.id > task_id),
+        ))
+    rows = session.execute(query.order_by(Task.created_at.desc(), Task.id.asc()).limit(limit + 1))
+    return [(task_id, phase, created_at) for task_id, phase, created_at in rows]

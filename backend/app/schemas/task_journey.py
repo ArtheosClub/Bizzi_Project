@@ -106,6 +106,22 @@ class DecisionView(ClosedModel):
     basis_result_id: UUID
     decided_at: datetime
     task_outcome: OutcomeView
+    rationale: str | None
+
+
+class TaskListItem(ClosedModel):
+    id: UUID
+    phase: str
+    created_at: datetime
+
+
+class TaskListPage(ClosedModel):
+    items: list[TaskListItem]
+    next_page_token: str | None
+
+
+class InvalidTaskPageToken(ValueError):
+    """The supplied continuation is malformed or belongs to another Workspace."""
 
 
 class EventView(ClosedModel):

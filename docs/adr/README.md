@@ -84,3 +84,4 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0035](0035-bounded-task-journey-api-and-read.md) | Bounded Task journey API and Task read | Accepted |
 | [0036](0036-d2-p1-provider-model-catalog-exception.md) | D2-1 Provider and Model catalog exception | Accepted |
 | [0037](0037-d2-2-catalog-writer-authorities.md) | D2-2 catalog writer authorities and audit placement | Accepted |
+| [0038](0038-bounded-task-list-and-decision-rationale.md) | Bounded Task list and decision rationale | Accepted |
