@@ -48,6 +48,8 @@ def summary():
 def test_good_context_schema_and_allowlisted_summary():
     validate_context(context())
     assert canonical_schema(EXPECTED_SCHEMA) == SCHEMA_SHA256
+    assert len(TABLES) == 25
+    assert set(TABLES) == set(EXPECTED_SCHEMA["tables"]) - {"alembic_version"}
     validate_summary(summary())
 
 

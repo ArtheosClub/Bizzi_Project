@@ -20,7 +20,6 @@ from urllib.request import Request, urlopen
 REPOSITORY = "ArtheosClub/Bizzi_Project"
 TABLES = ('agent_configurations',
  'agent_definitions',
- 'alembic_version',
  'audit_records',
  'context_packages',
  'decisions',

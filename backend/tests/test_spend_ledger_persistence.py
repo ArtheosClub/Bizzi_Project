@@ -299,7 +299,7 @@ def test_restrict_original_session_and_month(attempts):
     with sessions.begin() as db:
         # Remove the independent start FK temporarily so the refusal proves the ledger FK.
         db.execute(
-            text("DELETE FROM runtime_start_idempotencies WHERE session_id=:id"), {"id": first}
+            text("DELETE FROM runtime_start_idempotency WHERE session_id=:id"), {"id": first}
         )
         db.execute(
             text("DELETE FROM runtime_start_transitions WHERE session_id=:id"), {"id": first}

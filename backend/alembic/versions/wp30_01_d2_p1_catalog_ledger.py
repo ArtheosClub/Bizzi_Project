@@ -35,12 +35,12 @@ def upgrade() -> None:
         END $$;
     """)
     op.drop_constraint(op.f("ck_providers_synthetic_kind"), "providers", type_="check")
-    op.create_check_constraint("catalog_kind", "providers", _NEW_KINDS)
+    op.create_check_constraint(op.f("ck_providers_catalog_kind"), "providers", _NEW_KINDS)
     op.create_unique_constraint("uq_providers_id_kind", "providers", ["id", "kind"])
     op.create_unique_constraint(
         "uq_models_provider_key_release", "models", ["provider_id", "key", "release"]
     )
-    op.create_check_constraint("release_nonblank", "models", r"release ~ '\S'")
+    op.create_check_constraint(op.f("ck_models_release_nonblank"), "models", r"release ~ '\S'")
     op.add_column(_CONFIG, sa.Column("provider_kind", sa.String(32)))
     op.execute("""
         UPDATE workspace_provider_configurations AS c SET provider_kind = p.kind
@@ -60,7 +60,7 @@ def upgrade() -> None:
         op.f("ck_workspace_provider_configurations_no_credentials"), _CONFIG, type_="check"
     )
     op.create_check_constraint(
-        "credential_shape",
+        op.f("ck_workspace_provider_configurations_credential_shape"),
         _CONFIG,
         "credentials_reference IS NULL OR (provider_kind = 'openai_responses' "
         "AND credentials_reference ~ '^secretref:[a-z0-9_]{1,64}$')",
@@ -161,7 +161,11 @@ def downgrade() -> None:
         _CONFIG,
         type_="check",
     )
-    op.create_check_constraint("no_credentials", _CONFIG, "credentials_reference IS NULL")
+    op.create_check_constraint(
+        op.f("ck_workspace_provider_configurations_no_credentials"),
+        _CONFIG,
+        "credentials_reference IS NULL",
+    )
     op.drop_constraint(
         "fk_workspace_provider_configurations_provider_kind", _CONFIG, type_="foreignkey"
     )
@@ -170,4 +174,4 @@ def downgrade() -> None:
     op.drop_constraint("uq_models_provider_key_release", "models", type_="unique")
     op.drop_constraint("uq_providers_id_kind", "providers", type_="unique")
     op.drop_constraint(op.f("ck_providers_catalog_kind"), "providers", type_="check")
-    op.create_check_constraint("synthetic_kind", "providers", _OLD_KINDS)
+    op.create_check_constraint(op.f("ck_providers_synthetic_kind"), "providers", _OLD_KINDS)
