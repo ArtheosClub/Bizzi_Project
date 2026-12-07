@@ -117,7 +117,7 @@ import app.repositories.decision_repository as decision_repository
 import app.repositories.result_repository as result_repository
 import app.repositories.result_review_repository as result_review_repository
 from app.core.actor_context import ActorContext, ServiceActorContext
-from app.core.authorization import AuthorizationService, ReviewBinding
+from app.core.authorization import CATALOG_OWNER_OPERATIONS, AuthorizationService, ReviewBinding
 from app.core.preproduction_guard import require_session
 from app.db.base import Base
 from app.models.agent_definition import AgentDefinition
@@ -129,6 +129,12 @@ from app.models.result import Result
 from app.models.result_review import ResultReview
 from app.models.runtime_session import RuntimeSession
 from app.models.runtime_start import RuntimeStartTransition
+from app.models.synthetic_catalog import (
+    AgentConfiguration,
+    Model,
+    Provider,
+    WorkspaceProviderConfiguration,
+)
 from app.models.task import Task
 from app.models.task_outcome import TaskOutcomeRecord
 from app.models.user import User
@@ -136,16 +142,24 @@ from app.models.workspace import Workspace
 from app.models.workspace_membership import WorkspaceMembership
 from app.repositories import audit_record_repository
 from app.services.audit_actions import (
+    AGENT_CONFIGURATION_BOUND,
+    AGENT_CONFIGURATION_MODEL_REPLACED,
     ALLOWED_ACTIONS_BY_SUBJECT_TYPE,
     BOOTSTRAP_ACTIONS,
+    CATALOG_ACTION_OPERATIONS,
     DECISION_RECORDED,
     MEMBERSHIP_BOOTSTRAP_CREATED,
+    MODEL_CREATED,
+    PROVIDER_CREATED,
     RESULT_RECORDED,
     RESULT_REVIEW_RECORDED,
     RUNTIME_SESSION_CONCLUDED,
     TASK_OUTCOME_RECORDED,
     USER_BOOTSTRAP_CREATED,
     WORKSPACE_BOOTSTRAP_CREATED,
+    WORKSPACE_PROVIDER_CONFIGURED,
+    WORKSPACE_PROVIDER_DISABLED,
+    WORKSPACE_PROVIDER_ENABLED,
 )
 from app.services.runtime_contracts import digest, is_executable
 
@@ -164,6 +178,8 @@ SUBJECT_COLUMNS: Final[Mapping[type, str]] = MappingProxyType(
         Result: "subject_result_id",
         ResultReview: "subject_result_review_id",
         Decision: "subject_decision_id",
+        WorkspaceProviderConfiguration: "subject_workspace_provider_configuration_id",
+        AgentConfiguration: "subject_agent_configuration_id",
     }
 )
 
@@ -364,9 +380,11 @@ class AuditService:
             operation = {
                 DECISION_RECORDED: "decision.record",
                 TASK_OUTCOME_RECORDED: "task.record_outcome",
-            }.get(action)
+            }.get(action) or CATALOG_ACTION_OPERATIONS.get(action)
             validate_actor(session, actor_context, workspace_id, operation=operation)
-            if operation is not None:
+            if operation in CATALOG_OWNER_OPERATIONS:
+                _validate_catalog_audit(session, subject, action, detached_content, workspace_id)
+            elif operation is not None:
                 _validate_human_outcome_audit(
                     session, actor_context, subject, action, detached_content,
                     expected_workspace_id, outcome_record,
@@ -494,6 +512,37 @@ class AuditService:
         audit_record_repository.add(session, record)
 
     @staticmethod
+    def record_platform_catalog(
+        session: Session, *, subject: Provider | Model, action: str, actor_context: ActorContext,
+    ) -> None:
+        """ADR-0037 P-A. Derive platform audit placement from the persisted Owner."""
+        require_session(session)
+        column = {
+            (Provider, PROVIDER_CREATED): "subject_provider_id",
+            (Model, MODEL_CREATED): "subject_model_id",
+        }.get((type(subject), action))
+        if column is None or type(actor_context) is not ActorContext:
+            raise ValueError("unadmitted platform catalog audit")
+        workspace_id = actor_context.workspace_id
+        validate_actor(
+            session, actor_context, workspace_id, operation=CATALOG_ACTION_OPERATIONS[action]
+        )
+        state = cast(Any, sa_inspect(subject))
+        if (not state.persistent or object_session(subject) is not session
+                or subject in session.deleted or state.identity != (subject.id,)):
+            raise ValueError("platform catalog audit requires a persisted subject")
+        with session.no_autoflush:
+            found = session.scalar(select(type(subject).id).where(type(subject).id == subject.id))
+            if found is None:
+                raise ValueError("platform audit subject is missing")
+        audit_record_repository.add(session, AuditRecord(
+            workspace_id=workspace_id, actor_id=actor_context.actor_id,
+            membership_id=actor_context.membership_id, action=action,
+            content={"id": [None, str(subject.id)], "scope": [None, "platform"]},
+            **{column: subject.id},
+        ))
+
+    @staticmethod
     def record_bootstrap(
         session: Session,
         *,
@@ -594,6 +643,12 @@ def validate_actor(
         raise ValueError("ordinary audit requires actor attribution")
     require_session(session)
     with session.no_autoflush:
+        if operation in CATALOG_OWNER_OPERATIONS:
+            memberships = session.scalars(select(WorkspaceMembership.id).where(
+                WorkspaceMembership.user_id == context.actor_id,
+            ).limit(2)).all()
+            if memberships != [context.membership_id]:
+                raise ValueError("catalog audit requires the sole persisted owner membership")
         row = session.execute(
             select(User, WorkspaceMembership, Workspace)
             .join(WorkspaceMembership, WorkspaceMembership.user_id == User.id)
@@ -614,6 +669,8 @@ def validate_actor(
         "decision.record": authorization.assert_decision_record,
         "task.record_outcome": authorization.assert_task_record_outcome,
     }.get(operation)
+    if operation in CATALOG_OWNER_OPERATIONS:
+        check = authorization.assert_owner
     if check is None:
         raise ValueError("unadmitted human operation")
     check(
@@ -625,6 +682,49 @@ def validate_actor(
         role=membership.role,
         resource_workspace_id=workspace_id,
     )
+
+
+def _validate_catalog_audit(
+    session: Session, subject: Base, action: str,
+    content: dict[str, list[Any]], workspace_id: uuid.UUID,
+) -> None:
+    if isinstance(subject, WorkspaceProviderConfiguration):
+        if subject.credentials_reference is not None:
+            raise ValueError("catalog audit requires NULL credentials reference")
+        if action == WORKSPACE_PROVIDER_CONFIGURED:
+            expected = {"id": [None, str(subject.id)], "enabled": [None, subject.enabled]}
+        else:
+            enabled = action == WORKSPACE_PROVIDER_ENABLED
+            if subject.enabled is not enabled or action not in {
+                WORKSPACE_PROVIDER_ENABLED, WORKSPACE_PROVIDER_DISABLED,
+            }:
+                raise ValueError("catalog audit enable state mismatch")
+            if cast(Any, sa_inspect(subject)).attrs.enabled.history.deleted != [not enabled]:
+                raise ValueError("catalog audit enable predecessor mismatch")
+            expected = {"enabled": [not enabled, enabled]}
+    elif isinstance(subject, AgentConfiguration):
+        if action == AGENT_CONFIGURATION_BOUND:
+            expected = {"id": [None, str(subject.id)], "model_id": [None, str(subject.model_id)]}
+        elif action == AGENT_CONFIGURATION_MODEL_REPLACED and set(content) == {"model_id"}:
+            previous = content["model_id"][0]
+            if not isinstance(previous, str) or str(uuid.UUID(previous)) != previous:
+                raise ValueError("invalid catalog audit before state")
+            old_model = cast(Any, sa_inspect(subject)).attrs.model_id.history.deleted
+            if old_model != [uuid.UUID(previous)]:
+                raise ValueError("catalog audit model predecessor mismatch")
+            expected = {"model_id": [previous, str(subject.model_id)]}
+        else:
+            raise ValueError("unadmitted agent configuration audit")
+    else:
+        raise ValueError("unadmitted scoped catalog audit subject")
+    if content != expected:
+        raise ValueError("catalog audit diff does not match the admitted state")
+    model = type(subject)
+    with session.no_autoflush:
+        if session.scalar(select(model.id).where(
+            model.id == subject.id, model.workspace_id == workspace_id,
+        )) is None:
+            raise ValueError("catalog audit subject is missing from its Workspace")
 
 
 def decision_audit_content(decision: Decision) -> dict[str, list[Any]]:

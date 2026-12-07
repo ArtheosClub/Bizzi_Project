@@ -5,7 +5,7 @@ from alembic.runtime.migration import MigrationContext
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from tests.slice1_migration import migrate_d2_1
+from tests.slice1_migration import migrate_d2_1, migrate_d2_2
 
 
 def _provider(connection, kind="synthetic_no_call"):
@@ -46,6 +46,7 @@ def _configure(connection, workspace, provider, kind, reference=None):
 
 def test_upgrade_preserves_legacy_rows_and_clean_downgrade(identity_db, owner_graph):
     connection = identity_db.connection()
+    migrate_d2_2(connection)
     _, workspace, _ = owner_graph
     migrate_d2_1(connection)
     provider = _provider(connection)
@@ -89,6 +90,7 @@ def test_upgrade_preserves_legacy_rows_and_clean_downgrade(identity_db, owner_gr
 @pytest.mark.parametrize("release", ["r1", " \t"])
 def test_upgrade_refuses_legacy_conflict_without_ddl(identity_db, release):
     connection = identity_db.connection()
+    migrate_d2_2(connection)
     migrate_d2_1(connection)
     provider = _provider(connection)
     _model(connection, provider)
@@ -103,6 +105,7 @@ def test_upgrade_refuses_legacy_conflict_without_ddl(identity_db, release):
 
 def test_catalog_compound_identity_and_reference_rules(identity_db, owner_graph):
     connection = identity_db.connection()
+    migrate_d2_2(connection)
     _, workspace, _ = owner_graph
     synthetic = _provider(connection)
     real = _provider(connection, "openai_responses")
@@ -138,6 +141,7 @@ def test_catalog_compound_identity_and_reference_rules(identity_db, owner_graph)
 
 def test_catalog_downgrade_refuses_ledger_before_ddl(identity_db):
     connection = identity_db.connection()
+    migrate_d2_2(connection)
     connection.execute(
         text(
             "INSERT INTO spend_months (scope_key, month_utc, cap_micro_usd) "

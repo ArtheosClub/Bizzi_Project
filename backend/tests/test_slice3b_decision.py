@@ -597,7 +597,13 @@ def test_prior_audit_and_legacy_terminal_task_survive_empty_round_trip(identity_
     query = text("SELECT * FROM audit_records WHERE action='fixture.prior'")
     prior = dict(conn.execute(query).mappings().one())
     migrate_slice3b(conn, upgrade=True)
-    assert dict(conn.execute(query).mappings().one()) == prior | {"subject_decision_id": None}
+    assert dict(conn.execute(query).mappings().one()) == prior | {
+        "subject_decision_id": None,
+        "subject_provider_id": None,
+        "subject_model_id": None,
+        "subject_workspace_provider_configuration_id": None,
+        "subject_agent_configuration_id": None,
+    }
     assert [f["referred_table"] for f in inspect(conn).get_foreign_keys("decisions")] == [
         "workspaces"
     ]

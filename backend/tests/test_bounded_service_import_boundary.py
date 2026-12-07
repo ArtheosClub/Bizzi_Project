@@ -13,6 +13,14 @@ import pytest
 
 APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
+    "app.services.catalog_service": {"app.cli.catalog_admin"},
+    "app.services.workspace_provider_config_service": {"app.cli.catalog_admin"},
+    "app.services.agent_configuration_service": {"app.cli.catalog_admin"},
+    "app.repositories.catalog_writer_repository": {
+        "app.services.catalog_service",
+        "app.services.workspace_provider_config_service",
+        "app.services.agent_configuration_service",
+    },
     "app.services.spend_ledger_service": set(),
     "app.repositories.spend_ledger_repository": {"app.services.spend_ledger_service"},
     "app.core.supabase_verifier": set(),

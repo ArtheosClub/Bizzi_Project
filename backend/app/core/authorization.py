@@ -18,6 +18,14 @@ REVIEW_ORIGIN = "trusted_review_validator"
 REVIEW_BASIS = "adw05_b3_9"
 
 
+CATALOG_OWNER_OPERATIONS = frozenset({
+    "provider.create", "model.create",
+    "workspace_provider_configuration.configure", "workspace_provider_configuration.enable",
+    "workspace_provider_configuration.disable", "agent_configuration.bind",
+    "agent_configuration.replace_model",
+})
+
+
 @dataclass(frozen=True, slots=True)
 class ReviewBinding:
     result_id: UUID

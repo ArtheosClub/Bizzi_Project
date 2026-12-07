@@ -371,6 +371,16 @@ def test_compose_refuses_business_factory_provider_and_session(monkeypatch):
 
 # Fixed bounded corpus: any changed/new source must be reviewed, never silently classified.
 CORPUS_SHA256 = {
+    "backend/app/services/workspace_provider_config_service.py":
+        "d450928f469a7cdfb681eab283d897d61c8d2b1f9fe31c14cef154a6c03b9c21",
+    "backend/app/services/catalog_service.py":
+        "195cf2f51c2364ce2e2835d04620ae209047c6ce36ae82309d8f5133be84a989",
+    "backend/app/services/agent_configuration_service.py":
+        "9e1187164942b95aed2562eb41c1b7bafe6d3c21d20e46595759ffa73db97a2a",
+    "backend/app/repositories/catalog_writer_repository.py":
+        "20e3fa97f939d616f56c647619a35892391e8d9f9d9ed7c8cf7e8e2a7250c92c",
+    "backend/app/cli/catalog_admin.py":
+        "63e484407a0dc29ce5cf8a363a0d8265277a911c069ad6a9f6e80cfad69ea321",
     "backend/app/repositories/spend_ledger_repository.py":
         "2b66725f841b52bb5220e63d44ff6a9a34faf0470c7bf0db5d63433f606f6e60",
     "backend/app/services/spend_ledger_service.py":
@@ -428,10 +438,10 @@ CORPUS_SHA256 = {
         '9a41afdce7619116391450c070f9f552a2ff08d2990674af8cdff1121f324554'
     ),
     'backend/app/services/audit_actions.py': (
-        '32ac95babd9c0b5f8945a075e855254acd22691cb2128bb60f661c8621dd9940'
+        '73310808cb907e92d9e22044b61e6b933b352247a567addff07cbaf5848492fd'
     ),
     'backend/app/services/audit_service.py': (
-        '60956b2845166787a16666b7b089c5e75b705a0d29fc9711ede8d4bc2b311dfc'
+        '1df903312802dd53b028bbf1008a869dbada5de77b1c6e5734ac8e5db0f5f303'
     ),
     'backend/app/services/bootstrap_service.py': (
         'fcb2aa57ab322e3cc6f23accbedd7da6585f4ff66676a1764fbe4315b02acfb4'
@@ -513,6 +523,42 @@ CORPUS_SHA256 = {
     ),
 }
 DELEGATED_CALLERS = {
+    "catalog_writer_repository.insert_provider": {
+        "catalog_service.CatalogService.create_provider",
+    },
+    "catalog_writer_repository.provider_by_key": {
+        "catalog_service.CatalogService.create_provider",
+    },
+    "catalog_writer_repository.provider": {
+        "catalog_service.CatalogService.create_model",
+        "workspace_provider_config_service.WorkspaceProviderConfigService.configure",
+    },
+    "catalog_writer_repository.insert_model": {
+        "catalog_service.CatalogService.create_model",
+    },
+    "catalog_writer_repository.model_by_key": {
+        "catalog_service.CatalogService.create_model",
+    },
+    "catalog_writer_repository.insert_workspace_configuration": {
+        "workspace_provider_config_service.WorkspaceProviderConfigService.configure",
+    },
+    "catalog_writer_repository.workspace_configuration": {
+        "workspace_provider_config_service.WorkspaceProviderConfigService.configure",
+        "workspace_provider_config_service.WorkspaceProviderConfigService._set_enabled",
+        "agent_configuration_service.AgentConfigurationService._change",
+    },
+    "catalog_writer_repository.lock_definition": {
+        "agent_configuration_service.AgentConfigurationService._change",
+    },
+    "catalog_writer_repository.agent_configuration": {
+        "agent_configuration_service.AgentConfigurationService._change",
+    },
+    "catalog_writer_repository.model": {
+        "agent_configuration_service.AgentConfigurationService._change",
+    },
+    "catalog_writer_repository.insert_agent_configuration": {
+        "agent_configuration_service.AgentConfigurationService._change",
+    },
     "spend_ledger_repository.admission_closed": {"spend_ledger_service.reserve"},
     "spend_ledger_repository.ensure_month": {"spend_ledger_service.reserve"},
     "spend_ledger_repository.insert_reservation": {"spend_ledger_service.reserve"},

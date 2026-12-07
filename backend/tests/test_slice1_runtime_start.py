@@ -4,10 +4,15 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from threading import Event as Barrier
 from uuid import UUID, uuid4
 
 import pytest
+from alembic.config import Config
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext, MigrationStep
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
@@ -41,6 +46,7 @@ from app.services.audit_service import AuditService
 from app.services.business_request_intake_service import BusinessRequestIntakeService
 from app.services.enterprise_object_service import EnterpriseObjectService
 from app.services.runtime_start_service import StartStatus
+from tests.slice1_migration import migrate_d2_2
 
 TOKEN = "synthetic-test-token"
 START_MODELS = (ContextPackage, RuntimeSession, RuntimeStartTransition, RuntimeStartIdempotency)
@@ -58,10 +64,42 @@ class Fixture:
     model_id: UUID
 
 
-@pytest.fixture
-def scenario(execution_policy, verifier):
+def _scenario_engine(execution_policy, request):
     engine = create_engine(os.environ["DATABASE_URL"])
     require_engine(engine, execution_policy)
+    case = getattr(getattr(request.node, "callspec", None), "params", {}).get("case")
+    legacy_case = ("ambiguous", "test_selection_and_resolution_fail_closed")
+    if (case, request.node.originalname) != legacy_case:
+        request.addfinalizer(engine.dispose)
+        return engine
+    schema = f"legacy_catalog_{uuid4().hex}"
+    with engine.begin() as connection:
+        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+    legacy = create_engine(
+        os.environ["DATABASE_URL"], connect_args={"options": f"-c search_path={schema}"},
+    )
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    script = ScriptDirectory.from_config(config)
+    revisions = list(reversed(list(script.walk_revisions(base="base", head="wp30_02"))))
+
+    def cleanup():
+        legacy.dispose()
+        with engine.begin() as connection:
+            connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        engine.dispose()
+
+    request.addfinalizer(cleanup)
+    with legacy.begin() as connection:
+        steps = [MigrationStep.upgrade_from_script(script.revision_map, rev) for rev in revisions]
+        context = MigrationContext.configure(connection, opts={"fn": lambda heads, ctx: steps})
+        with Operations.context(context):
+            context.run_migrations()
+    return legacy
+
+
+@pytest.fixture
+def scenario(execution_policy, verifier, request):
+    engine = _scenario_engine(execution_policy, request)
     sessions = sessionmaker(bind=engine, info={POLICY_KEY: execution_policy})
     with sessions.begin() as db:
         user = User(auth_issuer="synthetic-issuer", auth_subject="synthetic-owner")
@@ -256,6 +294,26 @@ def test_atomic_start_package_provenance_pin_and_replay(scenario, monkeypatch):
 def test_selection_and_resolution_fail_closed(scenario, case):
     _, sessions, f, _, _ = scenario
     before = state(scenario)
+    if case == "ambiguous":
+        duplicate_id = uuid4()
+        with sessions.begin() as db:
+            migrate_d2_2(db.connection())
+            assert MigrationContext.configure(db.connection()).get_current_heads() == ("wp30_01",)
+        try:
+            with sessions.begin() as db:
+                db.add(WorkspaceProviderConfiguration(
+                    id=duplicate_id, workspace_id=f.actor.workspace_id, provider_id=f.provider_id,
+                    provider_kind=db.get(Provider, f.provider_id).kind, enabled=True,
+                ))
+            assert invoke(scenario).status == StartStatus.REFUSED
+            assert state(scenario) == before
+        finally:
+            with sessions.begin() as db:
+                db.execute(delete(WorkspaceProviderConfiguration).where(
+                    WorkspaceProviderConfiguration.id == duplicate_id,
+                ))
+                migrate_d2_2(db.connection(), upgrade=True)
+        return
     with sessions.begin() as db:
         if case == "zero_agents":
             db.execute(
@@ -270,13 +328,6 @@ def test_selection_and_resolution_fail_closed(scenario, case):
                 update(WorkspaceProviderConfiguration)
                 .where(WorkspaceProviderConfiguration.workspace_id == f.actor.workspace_id)
                 .values(enabled=False)
-            )
-        else:
-            db.add(
-                WorkspaceProviderConfiguration(
-                    workspace_id=f.actor.workspace_id, provider_id=f.provider_id,
-                    provider_kind=db.get(Provider, f.provider_id).kind, enabled=True
-                )
             )
     assert invoke(scenario).status == StartStatus.REFUSED
     assert state(scenario) == before
