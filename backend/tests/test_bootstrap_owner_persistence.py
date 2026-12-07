@@ -1,12 +1,23 @@
 """Record 4b linkage, fresh-subject refusal and six-row atomic rollback."""
 
+import os
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, func, select
+from alembic.config import Config
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext, MigrationStep
+from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine, event, func, select, text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
 
+from app.cli.bootstrap_owner import bootstrap_owner
 from app.core.authentication import authenticate
+from app.core.preproduction_guard import POLICY_KEY, require_engine
 from app.models import AuditRecord, User, Workspace, WorkspaceMembership
 from app.services.audit_actions import (
     BOOTSTRAP_ACTIONS,
@@ -15,7 +26,14 @@ from app.services.audit_actions import (
     WORKSPACE_BOOTSTRAP_CREATED,
 )
 from app.services.audit_service import AuditService
-from app.services.bootstrap_service import BootstrapService
+from app.services.bootstrap_service import (
+    BootstrapAlreadyExists,
+    BootstrapBindingRefused,
+    BootstrapService,
+    BootstrapUnavailable,
+)
+from tests.test_bootstrap_owner import synthetic_credentials
+from tests.test_supabase_verifier import ISSUER
 
 
 def _counts(db):
@@ -204,3 +222,164 @@ def test_global_index_rejects_duplicate_action_in_another_workspace(
             identity_db.flush()
     assert exc.value.orig.diag.constraint_name == "uq_audit_bootstrap_action"
     assert _counts(identity_db) == before
+
+
+
+@pytest.fixture
+def isolated_bootstrap(execution_policy, tmp_path):
+    url = os.environ["DATABASE_URL"]
+    admin = create_engine(url)
+    require_engine(admin, execution_policy)
+    schema = f"bootstrap_{uuid4().hex}"
+    settings, token = synthetic_credentials(tmp_path)
+    engine = create_engine(url, connect_args={"options": f"-c search_path={schema}"})
+    require_engine(engine, execution_policy)
+    with admin.begin() as conn:
+        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+    try:
+        config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+        script = ScriptDirectory.from_config(config)
+        revisions = list(reversed(list(script.walk_revisions(base="base", head="wp30_02"))))
+        steps = [MigrationStep.upgrade_from_script(script.revision_map, rev) for rev in revisions]
+        with engine.begin() as conn:
+            context = MigrationContext.configure(conn, opts={"fn": lambda heads, ctx: steps})
+            with Operations.context(context):
+                context.run_migrations()
+
+        sessions = sessionmaker(bind=engine, info={POLICY_KEY: execution_policy})
+
+        def invoke(db, subject):
+            return bootstrap_owner(
+                db, token=token(subject), settings=settings, expected_issuer=ISSUER,
+                expected_subject=subject, workspace_name="Synthetic bootstrap",
+            )
+
+        yield sessions, invoke
+    finally:
+        engine.dispose()
+        try:
+            with admin.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+                assert conn.scalar(text("SELECT to_regnamespace(:name)"), {"name": schema}) is None
+        finally:
+            admin.dispose()
+
+
+@pytest.mark.parametrize(
+    ("same_identity", "rollback_winner"), [(True, False), (False, False), (False, True)],
+)
+def test_two_connections_serialize_bootstrap(isolated_bootstrap, same_identity, rollback_winner):
+    sessions, invoke = isolated_bootstrap
+    first = "first-synthetic-owner"
+    second = first if same_identity else "second-synthetic-owner"
+    original_pid = None
+    future = None
+
+    with sessions() as winner, ThreadPoolExecutor(max_workers=1) as pool:
+        def contender():
+            with sessions() as loser:
+                return invoke(loser, second)
+
+        def release_winner(db):
+            nonlocal future, original_pid
+            assert db.scalar(text("SHOW transaction_isolation")) == "read committed"
+            original_pid = db.scalar(text("SELECT pg_backend_pid()"))
+            future = pool.submit(contender)
+            waiting_pid = text(
+                "SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND classid = 424242 "
+                "AND objid = 1 AND objsubid = 2 AND NOT granted"
+            )
+            deadline = monotonic() + 1.8
+            while monotonic() < deadline:
+                pid = db.scalar(waiting_pid)
+                if pid is not None:
+                    assert pid != original_pid and not future.done()
+                    break
+                sleep(0.01)
+            else:
+                pytest.fail("the contender did not wait on the bootstrap lock")
+            if rollback_winner:
+                raise RuntimeError("synthetic winner rollback")
+
+        event.listen(winner, "before_commit", release_winner)
+        if rollback_winner:
+            with pytest.raises(RuntimeError, match="synthetic winner rollback"):
+                invoke(winner, first)
+            assert future is not None
+            result = future.result(timeout=5)
+        else:
+            result = invoke(winner, first)
+            assert future is not None
+            with pytest.raises(BootstrapAlreadyExists):
+                future.result(timeout=5)
+
+    with sessions() as db:
+        assert _counts(db) == [1, 1, 1, 3]
+        user = db.get(User, result.user_id)
+        assert user.auth_subject == (second if rollback_winner else first)
+        assert {a.action for a in db.scalars(select(AuditRecord))} == BOOTSTRAP_ACTIONS
+        assert all(
+            audit.workspace_id == result.workspace_id and audit.actor_id is None
+            and audit.membership_id is None for audit in db.scalars(select(AuditRecord))
+        )
+    for replay in (first, "different-replay-owner"):
+        with sessions() as db, pytest.raises(BootstrapAlreadyExists):
+            invoke(db, replay)
+
+
+def test_bootstrap_bounds_the_lock_wait_and_leaves_no_graph(isolated_bootstrap):
+    sessions, invoke = isolated_bootstrap
+    with sessions.begin() as holder, sessions() as contender:
+        holder.execute(text("SELECT pg_advisory_xact_lock(424242, 1)"))
+        started = monotonic()
+        with pytest.raises(BootstrapUnavailable, match="Owner bootstrap is busy"):
+            invoke(contender, "synthetic-timeout")
+        assert 1.8 <= monotonic() - started < 10
+        assert not contender.in_transaction()
+        assert _counts(holder) == [0, 0, 0, 0]
+    with sessions() as retry:
+        invoke(retry, "synthetic-explicit-new-attempt")
+    with sessions() as db:
+        assert _counts(db) == [1, 1, 1, 3]
+
+
+@pytest.mark.parametrize("disabled", [False, True])
+def test_existing_identity_refuses_without_writes(identity_db, verifier, disabled):
+    from datetime import UTC, datetime
+
+    existing = User(auth_issuer="synthetic-issuer", auth_subject="synthetic-owner")
+    if disabled:
+        existing.deactivated_at = datetime.now(UTC)
+    identity_db.add(existing)
+    identity_db.flush()
+    with pytest.raises(BootstrapBindingRefused, match="identity is already bound"):
+        _create(identity_db, verifier)
+    assert _counts(identity_db) == [1, 0, 0, 0]
+
+
+
+@pytest.mark.parametrize("stage", range(1, 7))
+def test_verified_wrapper_rolls_back_each_persistence_stage(isolated_bootstrap, stage):
+    sessions, invoke = isolated_bootstrap
+    seen = 0
+
+    def fail(mapper, connection, target):
+        nonlocal seen
+        seen += 1
+        if seen == stage:
+            raise RuntimeError("synthetic persistence failure")
+
+    models = (User, Workspace, WorkspaceMembership, AuditRecord)
+    for model in models:
+        event.listen(model, "before_insert", fail)
+    try:
+        with sessions() as db:
+            with pytest.raises(RuntimeError, match="synthetic persistence failure"):
+                invoke(db, "synthetic-failure")
+            assert not db.in_transaction()
+    finally:
+        for model in models:
+            event.remove(model, "before_insert", fail)
+    assert seen == stage
+    with sessions() as db:
+        assert _counts(db) == [0, 0, 0, 0]

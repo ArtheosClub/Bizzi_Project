@@ -23,7 +23,7 @@ MATRIX = {
     },
     "app.services.spend_ledger_service": set(),
     "app.repositories.spend_ledger_repository": {"app.services.spend_ledger_service"},
-    "app.core.supabase_verifier": set(),
+    "app.core.supabase_verifier": {"app.cli.bootstrap_owner"},
     "app.services.agent_definition_service": {"app.services.agent_definition_service"},
     "app.repositories.agent_definition_repository": {
         "app.services.agent_definition_service",
@@ -283,6 +283,16 @@ def test_production_import_boundary_and_required_target_presence():
         for target in sorted(violations(path.read_text(), module, package=package)):
             failures.append(f"{path.relative_to(APP.parent)} imports {target}")
     assert not failures, "\n".join(failures)
+
+
+@pytest.mark.parametrize(("module", "expected"), [
+    ("app.cli.bootstrap_owner", set()),
+    ("app.api.business_request_intake", {"app.core.supabase_verifier"}),
+    ("app.services.bootstrap_service", {"app.core.supabase_verifier"}),
+])
+def test_supabase_verifier_incoming_imports(module, expected):
+    source = "from app.core.supabase_verifier import SupabaseTokenVerifier"
+    assert violations(source, module) == expected
 
 
 def test_supabase_verifier_outgoing_imports():
