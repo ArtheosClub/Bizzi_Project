@@ -49,6 +49,10 @@ class Model(Base):
 class WorkspaceProviderConfiguration(Base):
     __tablename__ = "workspace_provider_configurations"
     __table_args__ = (
+        UniqueConstraint(
+            "workspace_id", "provider_id",
+            name="uq_workspace_provider_configurations_workspace_provider",
+        ),
         ForeignKeyConstraint(
             ["provider_id", "provider_kind"],
             ["providers.id", "providers.kind"],
@@ -73,6 +77,12 @@ class WorkspaceProviderConfiguration(Base):
 
 class AgentConfiguration(Base):
     __tablename__ = "agent_configurations"
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id", "agent_definition_id",
+            name="uq_agent_configurations_workspace_agent_definition",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     workspace_id: Mapped[UUID] = mapped_column(ForeignKey("workspaces.id"), index=True)

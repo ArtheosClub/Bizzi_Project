@@ -96,7 +96,11 @@ EXACTLY_ONE_SUBJECT_REFERENCE = (
     "CAST(subject_context_package_id IS NOT NULL AS INTEGER) + "
     "CAST(subject_result_id IS NOT NULL AS INTEGER) + "
     "CAST(subject_result_review_id IS NOT NULL AS INTEGER) + "
-    "CAST(subject_decision_id IS NOT NULL AS INTEGER)) = 1"
+    "CAST(subject_decision_id IS NOT NULL AS INTEGER) + "
+    "CAST(subject_provider_id IS NOT NULL AS INTEGER) + "
+    "CAST(subject_model_id IS NOT NULL AS INTEGER) + "
+    "CAST(subject_workspace_provider_configuration_id IS NOT NULL AS INTEGER) + "
+    "CAST(subject_agent_configuration_id IS NOT NULL AS INTEGER)) = 1"
 )
 
 
@@ -128,10 +132,25 @@ SERVICE_ATTRIBUTION = (
 )
 
 
+CATALOG_ACTION_SUBJECT = (
+    "((action IN ('provider.created')) = (subject_provider_id IS NOT NULL))"
+    " AND "
+    "((action IN ('model.created')) = (subject_model_id IS NOT NULL))"
+    " AND "
+    "((action IN ('workspace_provider_configuration.configured', "
+    "'workspace_provider_configuration.enabled', 'workspace_provider_configuration.disabled')) "
+    "= (subject_workspace_provider_configuration_id IS NOT NULL))"
+    " AND "
+    "((action IN ('agent_configuration.bound', 'agent_configuration.model_replaced')) "
+    "= (subject_agent_configuration_id IS NOT NULL))"
+)
+
+
 class AuditRecord(Base):
     __tablename__ = "audit_records"
 
     __table_args__ = (
+        CheckConstraint(CATALOG_ACTION_SUBJECT, name="catalog_action_subject"),
         CheckConstraint(SERVICE_ATTRIBUTION, name="service_attribution"),
         CheckConstraint(
             EXACTLY_ONE_SUBJECT_REFERENCE,
@@ -233,6 +252,13 @@ class AuditRecord(Base):
         UUID(as_uuid=True), nullable=True
     )
     subject_decision_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+
+    subject_provider_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    subject_model_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    subject_workspace_provider_configuration_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True)
+    )
+    subject_agent_configuration_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
     def __repr__(self) -> str:
         return f"<AuditRecord id={self.id!r} action={self.action!r}>"

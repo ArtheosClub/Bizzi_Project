@@ -43,8 +43,8 @@ TABLES = ('agent_configurations',
  'workspace_memberships',
  'workspace_provider_configurations',
  'workspaces')
-MIGRATION_REVISION = "wp30_01"
-SCHEMA_SHA256 = "d4aec89ad003027a70098c63bd9c7a117fba777c1d27b38bf086557e908fb643"
+MIGRATION_REVISION = "wp30_02"
+SCHEMA_SHA256 = "15f00bda0579aa401e53c8577678411c54ab4550166726040d148dbae63331fd"
 EXPECTED_SCHEMA = {'columns': [['agent_configurations', 'id', 'uuid'],
              ['agent_configurations', 'workspace_id', 'uuid'],
              ['agent_configurations', 'agent_definition_id', 'uuid'],
@@ -77,6 +77,10 @@ EXPECTED_SCHEMA = {'columns': [['agent_configurations', 'id', 'uuid'],
              ['audit_records', 'subject_result_id', 'uuid'],
              ['audit_records', 'subject_result_review_id', 'uuid'],
              ['audit_records', 'subject_decision_id', 'uuid'],
+             ['audit_records', 'subject_provider_id', 'uuid'],
+             ['audit_records', 'subject_model_id', 'uuid'],
+             ['audit_records', 'subject_workspace_provider_configuration_id', 'uuid'],
+             ['audit_records', 'subject_agent_configuration_id', 'uuid'],
              ['context_packages', 'id', 'uuid'],
              ['context_packages', 'workspace_id', 'uuid'],
              ['context_packages', 'task_id', 'uuid'],
@@ -292,6 +296,10 @@ EXPECTED_SCHEMA = {'columns': [['agent_configurations', 'id', 'uuid'],
               'pk_agent_configurations',
               'CREATE UNIQUE INDEX pk_agent_configurations ON public.agent_configurations USING '
               'btree (id)'],
+             ['agent_configurations',
+              'uq_agent_configurations_workspace_agent_definition',
+              'CREATE UNIQUE INDEX uq_agent_configurations_workspace_agent_definition ON '
+              'public.agent_configurations USING btree (workspace_id, agent_definition_id)'],
              ['agent_definitions',
               'ix_agent_definitions_owner_id',
               'CREATE INDEX ix_agent_definitions_owner_id ON public.agent_definitions USING btree '
@@ -556,6 +564,10 @@ EXPECTED_SCHEMA = {'columns': [['agent_configurations', 'id', 'uuid'],
               'pk_workspace_provider_configurations',
               'CREATE UNIQUE INDEX pk_workspace_provider_configurations ON '
               'public.workspace_provider_configurations USING btree (id)'],
+             ['workspace_provider_configurations',
+              'uq_workspace_provider_configurations_workspace_provider',
+              'CREATE UNIQUE INDEX uq_workspace_provider_configurations_workspace_provider ON '
+              'public.workspace_provider_configurations USING btree (workspace_id, provider_id)'],
              ['workspaces',
               'ix_workspaces_owner_id',
               'CREATE INDEX ix_workspaces_owner_id ON public.workspaces USING btree (owner_id)'],
@@ -652,7 +664,7 @@ EXPECTED_SCHEMA = {'columns': [['agent_configurations', 'id', 'uuid'],
                    'workspace_provider_configurations',
                    'workspaces'],
                   ['fk_workspaces_owner_id_users', 'workspaces', 'users']],
- 'revisions': ['wp30_01'],
+ 'revisions': ['wp30_02'],
  'tables': ['agent_configurations',
             'agent_definitions',
             'alembic_version',

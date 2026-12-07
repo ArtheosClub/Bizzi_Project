@@ -35,6 +35,10 @@ SUBJECT_COLUMNS = (
     "subject_result_id",
     "subject_result_review_id",
     "subject_decision_id",
+    "subject_provider_id",
+    "subject_model_id",
+    "subject_workspace_provider_configuration_id",
+    "subject_agent_configuration_id",
 )
 
 
@@ -164,6 +168,7 @@ def test_exactly_one_subject_reference_check_constraint_exists() -> None:
     by_name = {c.name: c for c in checks}
     assert set(by_name) == {
         "ck_audit_records_exactly_one_subject_reference", "ck_audit_records_service_attribution",
+        "ck_audit_records_catalog_action_subject",
     }
     assert str(by_name["ck_audit_records_exactly_one_subject_reference"].sqltext) == (
         EXACTLY_ONE_SUBJECT_REFERENCE
@@ -185,6 +190,7 @@ def test_constraints_use_the_naming_convention() -> None:
     checks = [c for c in table.constraints if isinstance(c, CheckConstraint)]
     assert {c.name for c in checks} == {
         "ck_audit_records_exactly_one_subject_reference", "ck_audit_records_service_attribution",
+        "ck_audit_records_catalog_action_subject",
     }
 
 

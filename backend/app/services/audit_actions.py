@@ -32,6 +32,7 @@ from app.models.enterprise_object import EnterpriseObject
 from app.models.result import Result
 from app.models.result_review import ResultReview
 from app.models.runtime_session import RuntimeSession
+from app.models.synthetic_catalog import AgentConfiguration, WorkspaceProviderConfiguration
 from app.models.task import Task
 
 ENTERPRISE_OBJECT_CREATED = "enterprise_object.created"
@@ -46,6 +47,24 @@ RESULT_RECORDED = "result.recorded"
 RESULT_REVIEW_RECORDED = "result_review.recorded"
 DECISION_RECORDED = "decision.recorded"
 TASK_OUTCOME_RECORDED = "task.outcome_recorded"
+
+PROVIDER_CREATED = "provider.created"
+MODEL_CREATED = "model.created"
+WORKSPACE_PROVIDER_CONFIGURED = "workspace_provider_configuration.configured"
+WORKSPACE_PROVIDER_ENABLED = "workspace_provider_configuration.enabled"
+WORKSPACE_PROVIDER_DISABLED = "workspace_provider_configuration.disabled"
+AGENT_CONFIGURATION_BOUND = "agent_configuration.bound"
+AGENT_CONFIGURATION_MODEL_REPLACED = "agent_configuration.model_replaced"
+
+CATALOG_ACTION_OPERATIONS: Final[Mapping[str, str]] = MappingProxyType({
+    PROVIDER_CREATED: "provider.create",
+    MODEL_CREATED: "model.create",
+    WORKSPACE_PROVIDER_CONFIGURED: "workspace_provider_configuration.configure",
+    WORKSPACE_PROVIDER_ENABLED: "workspace_provider_configuration.enable",
+    WORKSPACE_PROVIDER_DISABLED: "workspace_provider_configuration.disable",
+    AGENT_CONFIGURATION_BOUND: "agent_configuration.bind",
+    AGENT_CONFIGURATION_MODEL_REPLACED: "agent_configuration.replace_model",
+})
 
 #: The bounded service-admissibility surface: which actions may be recorded
 #: against which subject type. A-11 grants the authorization; this table only
@@ -64,6 +83,11 @@ ALLOWED_ACTIONS_BY_SUBJECT_TYPE: Final[Mapping[type, frozenset[str]]] = MappingP
         Result: frozenset({RESULT_RECORDED}),
         ResultReview: frozenset({RESULT_REVIEW_RECORDED}),
         Decision: frozenset({DECISION_RECORDED}),
+        WorkspaceProviderConfiguration: frozenset({WORKSPACE_PROVIDER_CONFIGURED,
+                                                   WORKSPACE_PROVIDER_ENABLED,
+                                                   WORKSPACE_PROVIDER_DISABLED}),
+        AgentConfiguration: frozenset({AGENT_CONFIGURATION_BOUND,
+                                       AGENT_CONFIGURATION_MODEL_REPLACED}),
     }
 )
 
