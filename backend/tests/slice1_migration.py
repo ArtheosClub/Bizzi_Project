@@ -36,6 +36,9 @@ def migrate_slice3b(connection, *, upgrade=False):
     with Operations.context(context):
         context.run_migrations()
     assert context.get_current_heads() == (("wp29_01" if upgrade else "wp28_02"),)
+    if upgrade:
+        # The historical round trips finish here and may commit their final schema.
+        migrate_d2_1(connection, upgrade=True)
 
 
 def migrate_slice3a(connection, *, upgrade=False):
