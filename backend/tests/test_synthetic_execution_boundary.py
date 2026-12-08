@@ -372,7 +372,9 @@ def test_compose_refuses_business_factory_provider_and_session(monkeypatch):
 
 # Fixed bounded corpus: any changed/new source must be reviewed, never silently classified.
 CORPUS_SHA256 = {
-    "backend/app/services/openai_transport.py": "665724a72561ff8ea93419e045c3ef34200e0ed7754f960b0579313526667848",
+    "backend/app/services/openai_transport.py": (
+        "665724a72561ff8ea93419e045c3ef34200e0ed7754f960b0579313526667848"
+    ),
     'backend/app/services/openai_request.py': (
         '7b8aeae8509aba84782ef89792a21ee189e7eccf01fd2c9651f1f7c85e2c61f7'
     ),
