@@ -85,3 +85,4 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0036](0036-d2-p1-provider-model-catalog-exception.md) | D2-1 Provider and Model catalog exception | Accepted |
 | [0037](0037-d2-2-catalog-writer-authorities.md) | D2-2 catalog writer authorities and audit placement | Accepted |
 | [0038](0038-bounded-task-list-and-decision-rationale.md) | Bounded Task list and decision rationale | Accepted |
+| [0039](0039-d2-4-dispatch-fence-transport-and-audit.md) | D2-4 durable dispatch fence, stdlib transport and dispatch audit placement | Accepted |
