@@ -24,6 +24,7 @@
     "tests/test_d2_2_audit_subjects.py",
     "tests/test_d2_2_catalog_writers.py",
     "tests/test_d2_2_migration.py",
+    "tests/test_d2_3_openai_offline.py",
     "tests/test_e1b_decision_rationale.py",
     "tests/test_e1b_task_list.py",
     "tests/test_enterprise_object_model.py",

@@ -13,6 +13,8 @@ import pytest
 
 APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
+    "app.services.openai_request": {"app.services.openai_adapter"},
+    "app.services.openai_adapter": set(),
     "app.services.catalog_service": {"app.cli.catalog_admin"},
     "app.services.workspace_provider_config_service": {"app.cli.catalog_admin"},
     "app.services.agent_configuration_service": {"app.cli.catalog_admin"},
@@ -293,6 +295,18 @@ def test_production_import_boundary_and_required_target_presence():
 def test_supabase_verifier_incoming_imports(module, expected):
     source = "from app.core.supabase_verifier import SupabaseTokenVerifier"
     assert violations(source, module) == expected
+
+
+@pytest.mark.parametrize(("caller", "target", "allowed"), [
+    ("app.services.openai_adapter", "openai_request", True),
+    ("app.services.runtime_execution_service", "openai_request", False),
+    ("app.services.runtime_execution_service", "openai_adapter", False),
+    ("app.api.task_journey", "openai_request", False),
+    ("app.api.task_journey", "openai_adapter", False),
+])
+def test_d2_3_offline_imports(caller, target, allowed):
+    source = f"from app.services import {target}"
+    assert violations(source, caller) == (set() if allowed else {f"app.services.{target}"})
 
 
 def test_supabase_verifier_outgoing_imports():
