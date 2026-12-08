@@ -15,6 +15,7 @@ APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
     "app.services.openai_request": {"app.services.openai_adapter"},
     "app.services.openai_adapter": set(),
+    "app.services.openai_transport": set(),
     "app.services.catalog_service": {"app.cli.catalog_admin"},
     "app.services.workspace_provider_config_service": {"app.cli.catalog_admin"},
     "app.services.agent_configuration_service": {"app.cli.catalog_admin"},
@@ -532,3 +533,14 @@ def test_decision_and_task_history_have_only_admitted_write_paths():
         "find_key", "for_result", "decision", "outcome_for_decision", "task", "history",
         "basis", "attempts", "add",
     }
+
+
+@pytest.mark.parametrize("caller", [
+    "app.services.runtime_execution_service",
+    "app.services.openai_adapter",
+    "app.api.task_journey",
+    "app.services.provider_dispatch_service",
+])
+def test_d2_4a_transport_has_no_application_importers(caller):
+    source = "from app.services import openai_transport"
+    assert violations(source, caller) == {"app.services.openai_transport"}
