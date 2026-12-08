@@ -114,7 +114,8 @@ def test_named_path_refuses_before_query_add_flush(monkeypatch, path, case):
             db, identity=verifier.verify.return_value, workspace_name="synthetic"
         ),
         "bootstrap_wrapper": lambda: bootstrap_owner(
-            db, token="synthetic", verifier=verifier, workspace_name="synthetic"
+            db, token="synthetic", verifier=verifier, workspace_name="synthetic",
+            expected_issuer="synthetic-issuer", expected_subject="synthetic-owner",
         ),
         "eo_create": lambda: EnterpriseObjectService.create(
             db,
@@ -402,7 +403,7 @@ CORPUS_SHA256 = {
         'f4c0120ab70daf2f266725b1b98dc1711ed0bf9934a128408d3f5cd4a664909d'
     ),
     'backend/app/cli/bootstrap_owner.py': (
-        'b3363e919907bf7e76a4b9c54f337cdfc597065d7b890983970125d7ee941702'
+        '6f0a16e527fd0dd8fb3634a3d0d989f2e15f7d6a4c3f001888a32de4a98948e6'
     ),
     'backend/app/repositories/__init__.py': (
         'a7f4ce28f14a68fbd25223aa964da9c5c36d7baeb669ec01caa424f6598c7dbd'
@@ -444,7 +445,7 @@ CORPUS_SHA256 = {
         '1df903312802dd53b028bbf1008a869dbada5de77b1c6e5734ac8e5db0f5f303'
     ),
     'backend/app/services/bootstrap_service.py': (
-        'fcb2aa57ab322e3cc6f23accbedd7da6585f4ff66676a1764fbe4315b02acfb4'
+        'ee129975dd0d7021bcfd1d947de319291f9abd828b2e84028ca0e95293d4e27f'
     ),
     'backend/app/services/business_request_intake_service.py': (
         'e2a6c4bec0ac8291c0841c43e1456b24ec969a4fd58e6a03d6c8b7515514b8ec'
@@ -579,7 +580,8 @@ DELEGATED_CALLERS = {
     },
     "agent_definition_repository.add": {"agent_definition_service.create_agent_definition"},
     "user_repository.get_by_auth_identity": {
-        "identity_service.IdentityService.resolve_actor_context"
+        "bootstrap_service.BootstrapService.create_owner",
+        "identity_service.IdentityService.resolve_actor_context",
     },
     "user_repository.get_by_id": {"identity_service.IdentityService.authorize"},
     "user_repository.create_for_bootstrap": {"bootstrap_service.BootstrapService.create_owner"},
