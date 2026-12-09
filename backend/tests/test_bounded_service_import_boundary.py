@@ -30,7 +30,9 @@ MATRIX = {
         "app.services.provider_dispatch_service", "app.services.audit_service",
     },
     "app.repositories.spend_ledger_repository": {"app.services.spend_ledger_service"},
-    "app.core.supabase_verifier": {"app.cli.bootstrap_owner"},
+    "app.core.supabase_verifier": {
+        "app.cli.bootstrap_owner", "app.cli.bootstrap_recover", "app.v1_application",
+    },
     "app.services.agent_definition_service": {"app.services.agent_definition_service"},
     "app.repositories.agent_definition_repository": {
         "app.services.agent_definition_service",
@@ -296,12 +298,80 @@ def test_production_import_boundary_and_required_target_presence():
 
 @pytest.mark.parametrize(("module", "expected"), [
     ("app.cli.bootstrap_owner", set()),
+    ("app.cli.bootstrap_recover", set()),
+    ("app.v1_application", set()),
     ("app.api.business_request_intake", {"app.core.supabase_verifier"}),
     ("app.services.bootstrap_service", {"app.core.supabase_verifier"}),
 ])
 def test_supabase_verifier_incoming_imports(module, expected):
     source = "from app.core.supabase_verifier import SupabaseTokenVerifier"
     assert violations(source, module) == expected
+
+
+
+def test_v1_factory_selects_only_the_existing_list_handler():
+    tree = ast.parse((APP / "v1_application.py").read_text())
+    refs = [
+        (node.level, [(alias.name, alias.asname) for alias in node.names])
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "app.api.task_journey"
+    ]
+    assert refs == [(0, [("list_tasks", None)])]
+    router_mounts = [
+        call
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "include_router"
+    ]
+    mount, = router_mounts
+    assert [ast.unparse(arg) for arg in mount.args] == ["health_router"] and not mount.keywords
+    route_registrations = [
+        call
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "add_api_route"
+    ]
+    registration, = route_registrations
+    assert [ast.unparse(arg) for arg in registration.args] == ["'/tasks'", "list_tasks"]
+    assert {kw.arg: ast.unparse(kw.value) for kw in registration.keywords} == {
+        "methods": "['GET']", "response_model": "TaskListPage",
+    }
+
+
+def test_v1_recovery_reads_only_bootstrap_models_and_actions():
+    tree = ast.parse((APP / "cli/bootstrap_recover.py").read_text())
+    imports = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)]
+    models, = [node for node in imports if (node.module or "").startswith("app.models")]
+    assert models.level == 0 and models.module == "app.models"
+    assert {(alias.name, alias.asname) for alias in models.names} == {
+        ("AuditRecord", None), ("User", None), ("Workspace", None), ("WorkspaceMembership", None),
+    }
+    services, = [node for node in imports if (node.module or "").startswith("app.services")]
+    assert services.level == 0 and services.module == "app.services.audit_actions"
+    assert {(alias.name, alias.asname) for alias in services.names} == {
+        ("BOOTSTRAP_ACTIONS", None), ("USER_BOOTSTRAP_CREATED", None),
+        ("WORKSPACE_BOOTSTRAP_CREATED", None), ("MEMBERSHIP_BOOTSTRAP_CREATED", None),
+    }
+    assert not any((node.module or "").startswith("app.repositories") for node in imports)
+    assert not any(
+        alias.name.startswith(("app.models", "app.services", "app.repositories"))
+        for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names
+    )
+    sqlalchemy, = [node for node in imports if node.module == "sqlalchemy"]
+    assert {(alias.name, alias.asname) for alias in sqlalchemy.names} == {
+        ("Engine", None), ("select", None), ("text", None),
+    }
+    sql_literals = [
+        ast.literal_eval(node.args[0])
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "text"
+    ]
+    assert sql_literals == ["SET TRANSACTION READ ONLY"]
+    writes = {"add", "add_all", "flush", "delete", "merge", "commit", "bulk_insert_mappings"}
+    assert not any(
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+        and node.func.attr in writes for node in ast.walk(tree)
+    )
 
 
 @pytest.mark.parametrize(("caller", "target", "allowed"), [
