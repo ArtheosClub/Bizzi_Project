@@ -338,3 +338,36 @@ def test_record_signature_exposes_expected_workspace_id_as_optional_confirmation
     parameter = signature.parameters["expected_workspace_id"]
     assert parameter.kind == inspect.Parameter.KEYWORD_ONLY
     assert parameter.default is None
+
+
+def test_dispatch_audit_keeps_ordinary_actions(identity_db, owner_graph):
+    from app.core.actor_context import ServiceActorContext
+    from app.core.authorization import DISPATCH_FIXTURE
+    from app.core.errors import AccessDeniedError
+    from app.models import RuntimeSession
+    from app.services.audit_actions import (
+        ALLOWED_ACTIONS_BY_SUBJECT_TYPE,
+        DISPATCH_ARMED,
+        RUNTIME_SESSION_STARTED,
+    )
+
+    _, workspace, _ = owner_graph
+    subject = RuntimeSession(workspace_id=workspace.id)
+    identity_db.add(subject)
+    identity_db.flush()
+    context = ServiceActorContext(*DISPATCH_FIXTURE, workspace.id, uuid.uuid4())
+    assert ALLOWED_ACTIONS_BY_SUBJECT_TYPE[RuntimeSession] == {RUNTIME_SESSION_STARTED}
+    for action, principal in (
+        (DISPATCH_ARMED, None),
+        (RUNTIME_SESSION_STARTED, context),
+    ):
+        with pytest.raises(ValueError):
+            AuditService.record(
+                identity_db, subject=subject, action=action, content={"id": [None, "fixture"]},
+                expected_workspace_id=workspace.id, service_context=principal,
+            )
+    with pytest.raises((ValueError, AccessDeniedError)):
+        AuditService.record(
+            identity_db, subject=subject, action=DISPATCH_ARMED, content={"id": [None, "fixture"]},
+            expected_workspace_id=workspace.id, service_context=context,
+        )

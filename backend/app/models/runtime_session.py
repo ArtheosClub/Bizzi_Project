@@ -3,7 +3,17 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -19,6 +29,7 @@ VALID_DISPOSITION = (
 class RuntimeSession(Base):
     __tablename__ = "runtime_sessions"
     __table_args__ = (
+        UniqueConstraint("id", "workspace_id", name="uq_runtime_sessions_id_workspace_id"),
         CheckConstraint(VALID_DISPOSITION, name="valid_disposition"),
         CheckConstraint(
             "(phase IS NULL AND state_version IS NULL) OR "

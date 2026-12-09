@@ -105,30 +105,32 @@ EXACTLY_ONE_SUBJECT_REFERENCE = (
 
 
 SERVICE_ATTRIBUTION = (
-    "(service_principal IS NULL AND service_origin IS NULL AND authority_basis IS NULL "
-    "AND action IS NOT NULL AND subject_result_review_id IS NULL "
-    "AND subject_decision_id IS NULL "
-    "AND action NOT IN ('runtime_session.concluded', 'result.recorded', "
-    "'result_review.recorded', 'decision.recorded', 'task.outcome_recorded')) OR "
-    "(service_principal IS NOT NULL AND service_origin IS NOT NULL AND authority_basis IS NOT NULL "
-    "AND action IS NOT NULL "
-    "AND actor_id IS NULL AND membership_id IS NULL "
-    "AND service_principal = 'platform_runtime_alpha' "
-    "AND service_origin = 'trusted_runtime_runner' "
-    "AND authority_basis = 'adw05_b3_7' AND ("
-    "(action = 'runtime_session.concluded' AND subject_runtime_session_id IS NOT NULL) OR "
-    "(action = 'result.recorded' AND subject_result_id IS NOT NULL))) OR "
-    "(service_principal IS NOT NULL AND service_origin IS NOT NULL AND authority_basis IS NOT NULL "
-    "AND action IS NOT NULL AND actor_id IS NULL AND membership_id IS NULL "
-    "AND service_principal = 'platform_review_validator' "
-    "AND service_origin = 'trusted_review_validator' AND authority_basis = 'adw05_b3_9' "
-    "AND action = 'result_review.recorded' AND subject_result_review_id IS NOT NULL) OR "
-    "(service_principal IS NULL AND service_origin IS NULL AND authority_basis IS NULL "
-    "AND actor_id IS NOT NULL AND membership_id IS NOT NULL AND action IS NOT NULL "
-    "AND action = 'decision.recorded' AND subject_decision_id IS NOT NULL) OR "
-    "(service_principal IS NULL AND service_origin IS NULL AND authority_basis IS NULL "
-    "AND actor_id IS NOT NULL AND membership_id IS NOT NULL AND action IS NOT NULL "
-    "AND action = 'task.outcome_recorded' AND subject_task_id IS NOT NULL)"
+    '(service_principal IS NULL AND service_origin IS NULL AND authority_basis IS NULL AND '
+    'action IS NOT NULL AND subject_result_review_id IS NULL AND subject_decision_id IS NULL AND'
+    " action NOT IN ('runtime_session.concluded', 'result.recorded', 'result_review.recorded', "
+    "'decision.recorded', 'task.outcome_recorded', 'runtime_session.dispatch_armed', "
+    "'runtime_session.dispatch_outcome_recorded', 'runtime_session.dispatch_profile_breach')) OR"
+    ' (service_principal IS NOT NULL AND service_origin IS NOT NULL AND authority_basis IS NOT '
+    'NULL AND action IS NOT NULL AND actor_id IS NULL AND membership_id IS NULL AND '
+    "service_principal = 'platform_runtime_alpha' AND service_origin = 'trusted_runtime_runner' "
+    "AND authority_basis = 'adw05_b3_7' AND ((action = 'runtime_session.concluded' AND "
+    "subject_runtime_session_id IS NOT NULL) OR (action = 'result.recorded' AND "
+    'subject_result_id IS NOT NULL))) OR (service_principal IS NOT NULL AND service_origin IS '
+    'NOT NULL AND authority_basis IS NOT NULL AND action IS NOT NULL AND actor_id IS NULL AND '
+    "membership_id IS NULL AND service_principal = 'platform_review_validator' AND "
+    "service_origin = 'trusted_review_validator' AND authority_basis = 'adw05_b3_9' AND action ="
+    " 'result_review.recorded' AND subject_result_review_id IS NOT NULL) OR (service_principal "
+    'IS NULL AND service_origin IS NULL AND authority_basis IS NULL AND actor_id IS NOT NULL AND'
+    " membership_id IS NOT NULL AND action IS NOT NULL AND action = 'decision.recorded' AND "
+    'subject_decision_id IS NOT NULL) OR (service_principal IS NULL AND service_origin IS NULL '
+    'AND authority_basis IS NULL AND actor_id IS NOT NULL AND membership_id IS NOT NULL AND '
+    "action IS NOT NULL AND action = 'task.outcome_recorded' AND subject_task_id IS NOT NULL) OR"
+    ' (service_principal IS NOT NULL AND service_origin IS NOT NULL AND authority_basis IS NOT '
+    'NULL AND actor_id IS NULL AND membership_id IS NULL AND subject_runtime_session_id IS NOT '
+    "NULL AND action IS NOT NULL AND service_principal = 'platform_dispatch_fixture' AND "
+    "service_origin = 'trusted_dispatch_fixture' AND authority_basis = 'd2_4b_fixture' AND "
+    "action IN ('runtime_session.dispatch_armed', 'runtime_session.dispatch_outcome_recorded', "
+    "'runtime_session.dispatch_profile_breach'))"
 )
 
 

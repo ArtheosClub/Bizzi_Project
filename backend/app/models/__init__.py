@@ -21,6 +21,7 @@ from app.models.context_package import ContextPackage
 from app.models.decision import Decision
 from app.models.enterprise_object import EnterpriseObject
 from app.models.event import Event
+from app.models.provider_dispatch import ProviderDispatchFence
 from app.models.result import Result
 from app.models.result_review import ResultReview
 from app.models.runtime_conclusion import (
@@ -54,6 +55,7 @@ __all__ = [
     "EnterpriseObject",
     "Decision",
     "Event",
+    "ProviderDispatchFence",
     "Result",
     "ResultReview",
     "RuntimeConclusionIdempotency",

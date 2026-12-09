@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import DateTime, inspect, select, text
+from sqlalchemy import DateTime, UniqueConstraint, inspect, select, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.exc import IntegrityError
 
@@ -70,9 +70,13 @@ def test_exact_schema_and_model_registration(identity_db):
         for index in metadata.get_indexes(TABLE)
     ] == [
         (INDEX, ["workspace_id"], False, "btree"),
+        ("uq_runtime_sessions_id_workspace_id", ["id", "workspace_id"], True, "btree"),
         ("uq_runtime_sessions_running_task", ["task_id"], True, "btree"),
     ]
-    assert metadata.get_unique_constraints(TABLE) == []
+    assert {
+        (item["name"], tuple(item["column_names"]))
+        for item in metadata.get_unique_constraints(TABLE)
+    } == {("uq_runtime_sessions_id_workspace_id", ("id", "workspace_id"))}
     assert {c["name"] for c in metadata.get_check_constraints(TABLE)} == {
         "ck_runtime_sessions_running_task", "ck_runtime_sessions_valid_lifecycle",
         "ck_runtime_sessions_valid_disposition",
@@ -83,6 +87,10 @@ def test_exact_schema_and_model_registration(identity_db):
         (c["name"], c["nullable"]) for c in columns
     ]
     assert set(model.primary_key.columns.keys()) == {"id"}
+    assert {
+        (item.name, tuple(item.columns.keys()))
+        for item in model.constraints if isinstance(item, UniqueConstraint)
+    } == {("uq_runtime_sessions_id_workspace_id", ("id", "workspace_id"))}
     assert {
         fk.name: (fk.column_keys, fk.elements[0].target_fullname)
         for fk in model.foreign_key_constraints
@@ -217,6 +225,48 @@ def valid_start(session: Session, workspace_id: UUID, runtime_session_id: UUID) 
             return {*ast.walk(imported), *ast.walk(lookup)}
         return set()
 
+    def dispatch_references(module, tree):
+        if module == "models/provider_dispatch.py":
+            args = next(
+                node for node in ast.walk(tree)
+                if isinstance(node, ast.Assign)
+                and any(isinstance(target, ast.Name) and target.id == "__table_args__"
+                        for target in node.targets)
+            )
+            expected = ast.parse("""
+ForeignKeyConstraint(
+    ("runtime_session_id", "workspace_id"),
+    ("runtime_sessions.id", "runtime_sessions.workspace_id"),
+    name="fk_provider_dispatch_fences_session_workspace",
+    onupdate="RESTRICT",
+    ondelete="RESTRICT",
+)
+""", mode="eval").body
+            fk, = [node for node in ast.walk(args) if ast.dump(node) == ast.dump(expected)]
+            return {
+                node for node in ast.walk(fk) if isinstance(node, ast.Constant)
+                and node.value in {"runtime_sessions.id", "runtime_sessions.workspace_id"}
+            }
+        if module == "services/provider_dispatch_service.py":
+            imported = exact_node(
+                tree.body, "from app.models.runtime_session import RuntimeSession"
+            )
+            functions = {"_lock_start", "_audit"}
+            typed = {
+                node for func in tree.body if isinstance(func, ast.FunctionDef)
+                and func.name in functions
+                for node in ast.walk(func.args)
+                if isinstance(node, ast.Name) and node.id == "RuntimeSession"
+            }
+            typed.update(
+                func.returns for func in tree.body if isinstance(func, ast.FunctionDef)
+                and func.name == "_lock_start" and isinstance(func.returns, ast.Name)
+                and func.returns.id == "RuntimeSession"
+            )
+            assert len(typed) == 2
+            return {*ast.walk(imported), *typed}
+        return set()
+
     for path in root.rglob("*.py"):
         module = path.relative_to(root).as_posix()
         if module in {
@@ -237,9 +287,9 @@ def valid_start(session: Session, workspace_id: UUID, runtime_session_id: UUID) 
             if isinstance(owner, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
             and ast.get_docstring(owner) is not None
         }
-        allowed_ledger_references = ledger_references(module, tree)
+        allowed_references = ledger_references(module, tree) | dispatch_references(module, tree)
         for node in ast.walk(tree):
-            if node in docstrings or node in allowed_ledger_references:
+            if node in docstrings or node in allowed_references:
                 continue
             if module == "models/__init__.py":
                 if (

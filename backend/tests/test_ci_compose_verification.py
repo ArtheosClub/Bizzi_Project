@@ -36,7 +36,7 @@ def summary():
         "runner_environment": "github-hosted", "image": "postgres:18.4-alpine",
         "container_id": "c" * 64, "project": "bizzi-ci-1-1", "network": "bizzi-ci-1-1_default",
         "storage_kind": "tmpfs", "system_identifier": "123", "host": "postgres-test",
-        "port": 5432, "database": "bizzi_test", "role": "bizzi", "migration_revision": "wp30_02",
+        "port": 5432, "database": "bizzi_test", "role": "bizzi", "migration_revision": "wp31_01",
         "schema_sha256": SCHEMA_SHA256, "schema_match": True,
         "table_counts": dict.fromkeys(TABLES, 0), "health_status": 200,
         "intake_unavailable": True, "observed_utc": "2026-10-13T00:00:00+00:00",
@@ -48,7 +48,7 @@ def summary():
 def test_good_context_schema_and_allowlisted_summary():
     validate_context(context())
     assert canonical_schema(EXPECTED_SCHEMA) == SCHEMA_SHA256
-    assert len(TABLES) == 25
+    assert len(TABLES) == 26
     assert set(TABLES) == set(EXPECTED_SCHEMA["tables"]) - {"alembic_version"}
     validate_summary(summary())
 
@@ -293,7 +293,7 @@ def test_complete_mocked_collection_checks_schema_health_and_intake(mocked_colle
     assert json.loads((collector.root / "PUBLIC_SUMMARY.json").read_text()) == result
     assert result["host"] == "postgres-test" and result["port"] == 5432
     assert result["schema_match"] and result["table_counts"] == dict.fromkeys(TABLES, 0)
-    assert result["migration_revision"] == "wp30_02"
+    assert result["migration_revision"] == "wp31_01"
     assert result["table_counts"]["events"] == result["table_counts"]["runtime_sessions"] == 0
 
 

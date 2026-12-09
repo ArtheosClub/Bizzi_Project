@@ -34,7 +34,7 @@ from app.services.audit_service import (
 )
 from app.services.runtime_adapter import AdapterReply
 from app.services.task_outcome_service import _chain_head
-from tests.slice1_migration import migrate_slice3b
+from tests.slice1_migration import migrate_d2_4b, migrate_slice3b
 from tests.test_slice1_runtime_start import scenario  # noqa: F401
 from tests.test_slice2a_execution import executable, invoke  # noqa: F401
 
@@ -644,6 +644,7 @@ def test_downgrade_refuses_each_attributable_evidence_path(reviewed, occupied):
                 )
             )
         else:
+            migrate_d2_4b(conn)
             conn.execute(
                 text(
                     "ALTER TABLE audit_records DROP CONSTRAINT ck_audit_records_service_attribution"
