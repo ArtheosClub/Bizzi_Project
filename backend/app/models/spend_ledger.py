@@ -54,7 +54,9 @@ class SpendMonth(Base):
             "CAST(reserved_micro_usd AS numeric) + settled_micro_usd <= cap_micro_usd",
             name="admission",
         ),
-        CheckConstraint("frozen_reason IN ('proven_overrun')", name="frozen_reason"),
+        CheckConstraint(
+            "frozen_reason IN ('proven_overrun','profile_breach')", name="frozen_reason"
+        ),
         CheckConstraint("(frozen_at IS NULL) = (frozen_reason IS NULL)", name="frozen_pair"),
     )
 

@@ -372,6 +372,10 @@ def test_compose_refuses_business_factory_provider_and_session(monkeypatch):
 
 # Fixed bounded corpus: any changed/new source must be reviewed, never silently classified.
 CORPUS_SHA256 = {
+    "backend/app/repositories/provider_dispatch_repository.py":
+        "f1c7401fa57e51f77285ee34ebe33a3654197fc8101e5ad5cdb9033b00365e56",
+    "backend/app/services/provider_dispatch_service.py":
+        "0bb114f9fa68b508e0dbd46a66c9af90231d1870371e61cc15aac6cd1a8b9bfb",
     "backend/app/services/openai_transport.py": (
         "665724a72561ff8ea93419e045c3ef34200e0ed7754f960b0579313526667848"
     ),
@@ -394,7 +398,7 @@ CORPUS_SHA256 = {
     "backend/app/repositories/spend_ledger_repository.py":
         "2b66725f841b52bb5220e63d44ff6a9a34faf0470c7bf0db5d63433f606f6e60",
     "backend/app/services/spend_ledger_service.py":
-        "e0ce697f779ef45bbb9e83d7dd72d4186c4b6aca5d3435fc2281fc43146618d3",
+        "b43c1ad8a7ff635ecfef3643ab804b6a002d0c629699da88cd59044f66c66b5c",
     'backend/app/services/task_view_service.py': (
         'd75c19419a1cd0dd74bc356e0a745240216567bcf86db9865529c681f8360842'),
     'backend/app/api/task_journey.py': (
@@ -448,10 +452,10 @@ CORPUS_SHA256 = {
         '9a41afdce7619116391450c070f9f552a2ff08d2990674af8cdff1121f324554'
     ),
     'backend/app/services/audit_actions.py': (
-        '73310808cb907e92d9e22044b61e6b933b352247a567addff07cbaf5848492fd'
+        'c1c490b52626d3acc3a6817af893f5cb25cc86d03318d108962851c7dc11e237'
     ),
     'backend/app/services/audit_service.py': (
-        '1df903312802dd53b028bbf1008a869dbada5de77b1c6e5734ac8e5db0f5f303'
+        '80c9bac058406cfb08b1c73c216cf9c55cc015e3744bb0ce6d460736a0a9a4e3'
     ),
     'backend/app/services/bootstrap_service.py': (
         'ee129975dd0d7021bcfd1d947de319291f9abd828b2e84028ca0e95293d4e27f'
@@ -569,7 +573,20 @@ DELEGATED_CALLERS = {
     "catalog_writer_repository.insert_agent_configuration": {
         "agent_configuration_service.AgentConfigurationService._change",
     },
-    "spend_ledger_repository.admission_closed": {"spend_ledger_service.reserve"},
+    "spend_ledger_repository.admission_closed": {
+        "spend_ledger_service.reserve", "spend_ledger_service.change",
+    },
+    "spend_ledger_service.change": {
+        "provider_dispatch_service.arm", "provider_dispatch_service.record_outcome",
+        "provider_dispatch_service.freeze_profile_breach", "provider_dispatch_service.inspect",
+    },
+    "provider_dispatch_repository.insert_fence": {"provider_dispatch_service.arm"},
+    "provider_dispatch_repository.update_outcome": {"provider_dispatch_service.record_outcome"},
+    "provider_dispatch_repository.lock_fence": {
+        "provider_dispatch_service.arm", "provider_dispatch_service.record_outcome",
+        "provider_dispatch_service.freeze_profile_breach", "provider_dispatch_service.inspect",
+        "audit_service._validate_dispatch_audit",
+    },
     "spend_ledger_repository.ensure_month": {"spend_ledger_service.reserve"},
     "spend_ledger_repository.insert_reservation": {"spend_ledger_service.reserve"},
     "spend_ledger_repository.lock_month": {
@@ -705,6 +722,8 @@ def test_current_business_paths_reach_require_session():
     assert set(files) == set(CORPUS_SHA256), "new/missing static module requires review"
     observed = {key: set() for key in DELEGATED_CALLERS}
     evidence = []
+    runtime_reads = set()
+    dispatch_audit_calls = set()
     boundary_observed = set()
     for name, path in files.items():
         source = path.read_bytes()
@@ -724,6 +743,8 @@ def test_current_business_paths_reach_require_session():
                 for alias in node.names:
                     if alias.asname and alias.name.startswith("app.repositories."):
                         aliases[alias.asname] = alias.name.removeprefix("app.repositories.")
+                    if alias.asname and alias.name == "app.services.spend_ledger_service":
+                        aliases[alias.asname] = "spend_ledger_service"
 
         def normalize_call(target, aliases):
             if isinstance(target, ast.Name):
@@ -750,12 +771,44 @@ def test_current_business_paths_reach_require_session():
                 if not isinstance(node, ast.Call):
                     continue
                 key = normalize_call(node.func, aliases)
+                if key in {"runtime_conclusion_repository.lock_runtime",
+                           "runtime_conclusion_repository.bound_start"}:
+                    runtime_reads.add((label, key))
+                    if label == "provider_dispatch_service._lock_start":
+                        assert any(
+                            isinstance(statement, ast.Expr)
+                            and isinstance(statement.value, ast.Call)
+                            and isinstance(statement.value.func, ast.Name)
+                            and statement.value.func.id == "require_session"
+                            and statement.lineno < node.lineno
+                            for statement in function.body
+                        )
+                if key == "AuditService.record" and path.stem == "provider_dispatch_service":
+                    action, = [kw.value for kw in node.keywords if kw.arg == "action"]
+                    assert isinstance(action, ast.Name) and action.id == "action"
+                    dispatch_audit_calls.add(label)
+                if key == "_audit" and path.stem == "provider_dispatch_service":
+                    action = node.args[3]
+                    assert isinstance(action, ast.Name) and action.id in {
+                        "DISPATCH_ARMED", "DISPATCH_OUTCOME_RECORDED", "DISPATCH_PROFILE_BREACH",
+                    }
                 if key not in DELEGATED_CALLERS:
                     continue
                 observed[key].add(label)
                 # In these pinned callers, require_session is a standalone preceding
                 # statement. Check ancestor blocks, not merely textual line numbers.
-                guards = [statement for statement in function.body
+                block = function.body
+                if label in DELEGATED_CALLERS["spend_ledger_service.change"]:
+                    transaction, = [
+                        statement for statement in block if isinstance(statement, ast.With)
+                        and len(statement.items) == 1
+                        and isinstance(statement.items[0].context_expr, ast.Call)
+                        and isinstance(statement.items[0].context_expr.func, ast.Name)
+                        and statement.items[0].context_expr.func.id == "_transaction"
+                    ]
+                    assert node in ast.walk(transaction)
+                    block = transaction.body
+                guards = [statement for statement in block
                           if isinstance(statement, ast.Expr)
                           and isinstance(statement.value, ast.Call)
                           and isinstance(statement.value.func, ast.Name)
@@ -768,9 +821,16 @@ def test_current_business_paths_reach_require_session():
                 else:
                     assert any(g.lineno < node.lineno for g in guards), (label, key)
                     assert guard_lines
-                    guard_line = min(guard_lines)
+                    guard_line = min(g.lineno for g in guards if g.lineno < node.lineno)
                 evidence.append({"caller": label, "target": key,
                                  "guard_line": guard_line, "call_line": node.lineno})
+    assert runtime_reads == {
+        (caller, "runtime_conclusion_repository." + method)
+        for caller in ("runtime_execution_service._execute_bound",
+                       "provider_dispatch_service._lock_start")
+        for method in ("lock_runtime", "bound_start")
+    }
+    assert dispatch_audit_calls == {"provider_dispatch_service._audit"}
     _check_delegation(observed, boundary_observed, DELEGATED_CALLERS, BOUNDARY_GUARDED_CALLERS)
     payload = {"scope": "bounded application delegation; direct repository entry excluded",
                "pins": CORPUS_SHA256, "delegated_calls": evidence,

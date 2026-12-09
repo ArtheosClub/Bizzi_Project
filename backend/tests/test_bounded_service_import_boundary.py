@@ -24,7 +24,11 @@ MATRIX = {
         "app.services.workspace_provider_config_service",
         "app.services.agent_configuration_service",
     },
-    "app.services.spend_ledger_service": set(),
+    "app.services.spend_ledger_service": {"app.services.provider_dispatch_service"},
+    "app.services.provider_dispatch_service": set(),
+    "app.repositories.provider_dispatch_repository": {
+        "app.services.provider_dispatch_service", "app.services.audit_service",
+    },
     "app.repositories.spend_ledger_repository": {"app.services.spend_ledger_service"},
     "app.core.supabase_verifier": {"app.cli.bootstrap_owner"},
     "app.services.agent_definition_service": {"app.services.agent_definition_service"},
@@ -51,7 +55,9 @@ MATRIX = {
     "app.repositories.result_repository": {
         "app.services.runtime_result_service", "app.services.audit_service",
     },
-    "app.repositories.runtime_conclusion_repository": {"app.services.runtime_execution_service"},
+    "app.repositories.runtime_conclusion_repository": {
+        "app.services.runtime_execution_service", "app.services.provider_dispatch_service",
+    },
     "app.repositories.runtime_start_repository": {
         "app.services.runtime_start_service", "app.services.decision_service",
     },
@@ -544,3 +550,45 @@ def test_decision_and_task_history_have_only_admitted_write_paths():
 def test_d2_4a_transport_has_no_application_importers(caller):
     source = "from app.services import openai_transport"
     assert violations(source, caller) == {"app.services.openai_transport"}
+
+def test_dispatch_member_and_import_boundaries():
+    dispatch = "app.services.provider_dispatch_service"
+    audit = "app.services.audit_service"
+    expected = {
+        ("runtime_conclusion_repository", dispatch, "_lock_start"): {"lock_runtime", "bound_start"},
+        ("provider_dispatch_repository", audit, "_validate_dispatch_audit"): {"lock_fence"},
+    }
+    observed = {}
+    audit_readers = set()
+    for path in sorted(APP.rglob("*.py")):
+        module = "app." + ".".join(path.relative_to(APP).with_suffix("").parts)
+        tree = ast.parse(path.read_text())
+        tracked = {
+            alias.asname or alias.name: alias.name.rsplit(".", 1)[-1]
+            for node in tree.body if isinstance(node, ast.Import)
+            for alias in node.names if alias.name.startswith("app.repositories.")
+        }
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.FunctionDef):
+                continue
+            for call in ast.walk(node):
+                if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute):
+                    continue
+                owner = call.func.value
+                if isinstance(owner, ast.Name) and call.func.attr == "dispatch_facts":
+                    audit_readers.add((module, node.name, owner.id))
+                if not isinstance(owner, ast.Name) or owner.id not in tracked:
+                    continue
+                target = tracked[owner.id]
+                if (target, module) in {
+                    ("runtime_conclusion_repository", dispatch),
+                    ("provider_dispatch_repository", audit),
+                }:
+                    observed.setdefault((target, module, node.name), set()).add(call.func.attr)
+    assert observed == expected
+    assert audit_readers == {(dispatch, "inspect", "AuditService")}
+    assert MATRIX["app.services.provider_dispatch_service"] == set()
+    assert MATRIX["app.repositories.provider_dispatch_repository"] == {dispatch, audit}
+    assert MATRIX["app.repositories.runtime_conclusion_repository"] == {
+        "app.services.runtime_execution_service", dispatch,
+    }

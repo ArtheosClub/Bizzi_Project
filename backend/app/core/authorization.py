@@ -16,6 +16,7 @@ CONCLUSION_BASIS = "adw05_b3_7"
 REVIEW_PRINCIPAL = "platform_review_validator"
 REVIEW_ORIGIN = "trusted_review_validator"
 REVIEW_BASIS = "adw05_b3_9"
+DISPATCH_FIXTURE = ("platform_dispatch_fixture", "trusted_dispatch_fixture", "d2_4b_fixture")
 
 
 CATALOG_OWNER_OPERATIONS = frozenset({
@@ -44,6 +45,21 @@ class AuthorizationService:
         resource_workspace_id: UUID,
     ) -> None:
         if bound_invocation_id != invocation_id or workspace_id != resource_workspace_id:
+            raise AccessDeniedError()
+
+    def assert_dispatch_fixture(
+        self,
+        context: ServiceActorContext,
+        *,
+        workspace_id: UUID,
+        invocation_id: UUID,
+    ) -> None:
+        if (
+            type(context) is not ServiceActorContext
+            or (context.principal, context.origin, context.authority_basis) != DISPATCH_FIXTURE
+            or context.workspace_id != workspace_id
+            or context.invocation_id != invocation_id
+        ):
             raise AccessDeniedError()
 
     def assert_runtime_conclude(

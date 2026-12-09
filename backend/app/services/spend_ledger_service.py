@@ -24,8 +24,14 @@ LedgerStatus = Literal[
     "cap",
     "unknown_bound",
     "conflict",
+    "marked",
+    "profile_frozen",
+    "already_frozen",
 ]
-LedgerOperation = Literal["inspect", "mark_pending", "settled", "no_charge", "held"]
+LedgerOperation = Literal[
+    "inspect", "mark_pending", "settled", "no_charge", "held",
+    "mark_pending_fresh", "freeze_breach", "settle_dispatch",
+]
 
 _MAX_CHARGE = 2**63 - 1
 _EVIDENCE_KINDS = {
@@ -44,6 +50,8 @@ class LedgerResult:
     charged_micro_usd: int | None = None
     overrun_micro_usd: int = 0
     adverse_pending: bool = False
+    frozen_reason: str | None = None
+    newly_frozen: bool = False
 
 
 def _clock() -> datetime:
@@ -57,7 +65,10 @@ def _utc(clock: Callable[[], datetime]) -> datetime:
     return observed.astimezone(UTC)
 
 
-def _result(status: LedgerStatus, row: SpendReservation) -> LedgerResult:
+def _result(
+    status: LedgerStatus, row: SpendReservation, frozen_reason: str | None = None,
+    *, newly_frozen: bool = False
+) -> LedgerResult:
     return LedgerResult(
         status,
         row.runtime_session_id,
@@ -66,6 +77,8 @@ def _result(status: LedgerStatus, row: SpendReservation) -> LedgerResult:
         row.charged_micro_usd,
         row.overrun_micro_usd,
         row.adverse_pending_at is not None,
+        frozen_reason,
+        newly_frozen,
     )
 
 
@@ -150,6 +163,7 @@ def change(
     *,
     evidence_ref: str | None = None,
     charged_micro_usd: int | None = None,
+    profile_breach: bool = False,
     clock: Callable[[], datetime] = _clock,
 ) -> LedgerResult:
     """Stage an operation. Publish adverse results only after confirming commit."""
@@ -165,6 +179,28 @@ def change(
     row = ledger.lock_reservation(session, runtime_session_id)
     if operation == "inspect":
         return _result(_recorded_status(row), row)
+    if operation == "mark_pending_fresh":
+        if evidence_ref is not None or charged_micro_usd is not None or row.state != "reserved":
+            return LedgerResult("conflict")
+        if ledger.admission_closed(session):
+            return LedgerResult("frozen")
+        row.adverse_pending_at = _utc(clock)
+        row.version += 1
+        return _result("marked", row)
+    if operation == "freeze_breach":
+        if row.state != "reserved" or row.adverse_pending_at is None:
+            return LedgerResult("conflict")
+        if month.frozen_at is not None:
+            return _result("already_frozen", row, month.frozen_reason)
+        month.frozen_at = _utc(clock)
+        month.frozen_reason = "profile_breach"
+        month.version += 1
+        return _result("profile_frozen", row, month.frozen_reason, newly_frozen=True)
+    dispatch_settlement = operation == "settle_dispatch"
+    if dispatch_settlement:
+        if row.state != "reserved" or row.adverse_pending_at is None:
+            return LedgerResult("conflict")
+        operation = "settled"
     if operation == "mark_pending":
         if evidence_ref is not None or charged_micro_usd is not None or row.state != "reserved":
             return LedgerResult("conflict")
@@ -197,9 +233,13 @@ def change(
         month.settled_micro_usd += min(charge, row.amount_micro_usd)
         month.overrun_micro_usd = Decimal(int(month.overrun_micro_usd) + overrun)
         month.version += 1
+    was_unfrozen = month.frozen_at is None
     if overrun and month.frozen_at is None:
         month.frozen_at = now
         month.frozen_reason = "proven_overrun"
+    if dispatch_settlement and profile_breach and month.frozen_at is None:
+        month.frozen_at = now
+        month.frozen_reason = "profile_breach"
     row.state = operation
     row.evidence_kind = kind
     row.evidence_ref = evidence_ref
@@ -208,4 +248,7 @@ def change(
     row.overrun_micro_usd = overrun
     row.adverse_pending_at = None
     row.version += 1
-    return _result(_recorded_status(row), row)
+    return _result(
+        _recorded_status(row), row, month.frozen_reason if dispatch_settlement else None,
+        newly_frozen=dispatch_settlement and was_unfrozen and month.frozen_at is not None,
+    )

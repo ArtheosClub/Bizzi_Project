@@ -106,6 +106,7 @@ can verify that mechanically.
 import json
 import uuid
 from collections.abc import Mapping
+from datetime import date
 from types import MappingProxyType
 from typing import Any, Final, cast
 
@@ -114,6 +115,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
 import app.repositories.decision_repository as decision_repository
+import app.repositories.provider_dispatch_repository as fences
 import app.repositories.result_repository as result_repository
 import app.repositories.result_review_repository as result_review_repository
 from app.core.actor_context import ActorContext, ServiceActorContext
@@ -125,10 +127,12 @@ from app.models.audit_record import AuditRecord
 from app.models.context_package import ContextPackage
 from app.models.decision import Decision
 from app.models.enterprise_object import EnterpriseObject
+from app.models.provider_dispatch import ProviderDispatchFence
 from app.models.result import Result
 from app.models.result_review import ResultReview
 from app.models.runtime_session import RuntimeSession
 from app.models.runtime_start import RuntimeStartTransition
+from app.models.spend_ledger import SpendMonth, SpendReservation
 from app.models.synthetic_catalog import (
     AgentConfiguration,
     Model,
@@ -148,6 +152,10 @@ from app.services.audit_actions import (
     BOOTSTRAP_ACTIONS,
     CATALOG_ACTION_OPERATIONS,
     DECISION_RECORDED,
+    DISPATCH_ACTIONS,
+    DISPATCH_ARMED,
+    DISPATCH_OUTCOME_RECORDED,
+    DISPATCH_PROFILE_BREACH,
     MEMBERSHIP_BOOTSTRAP_CREATED,
     MODEL_CREATED,
     PROVIDER_CREATED,
@@ -232,6 +240,22 @@ class AuditService:
     """Namespace for the audit write path. Never instantiated, holds no state."""
 
     @staticmethod
+    def dispatch_facts(
+        session: Session, workspace_id: uuid.UUID, session_id: uuid.UUID,
+    ) -> tuple[tuple[str, dict[str, object]], ...]:
+        require_session(session)
+        return tuple(
+            (action, dict(content))
+            for action, content in session.execute(
+                select(AuditRecord.action, AuditRecord.content).where(
+                    AuditRecord.workspace_id == workspace_id,
+                    AuditRecord.subject_runtime_session_id == session_id,
+                    AuditRecord.action.in_(DISPATCH_ACTIONS),
+                ).order_by(AuditRecord.created_at, AuditRecord.id)
+            )
+        )
+
+    @staticmethod
     def record(
         session: Session,
         *,
@@ -285,7 +309,14 @@ class AuditService:
         #    membership test: a non-string action (unhashable, e.g. a list
         #    or dict) must not reach `in` and raise TypeError there,
         #    which is reserved for check 1 alone.
-        if action == RESULT_REVIEW_RECORDED:
+        if isinstance(action, str) and action in DISPATCH_ACTIONS:
+            if (
+                subject_type is not RuntimeSession or actor_context is not None
+                or service_context is None or expected_workspace_id is None
+            ):
+                raise ValueError("Dispatch audit requires exact fixture attribution")
+            require_session(session)
+        elif action == RESULT_REVIEW_RECORDED:
             if (
                 subject_type is not ResultReview
                 or actor_context is not None
@@ -389,6 +420,8 @@ class AuditService:
                     session, actor_context, subject, action, detached_content,
                     expected_workspace_id, outcome_record,
                 )
+        elif isinstance(subject, RuntimeSession) and action in DISPATCH_ACTIONS:
+            _validate_dispatch_audit(session, subject, service_context, action, detached_content)
         elif isinstance(subject, ResultReview):
             if review_binding is None or expected_workspace_id is None:
                 raise ValueError("Review audit requires a bound invocation and Workspace")
@@ -793,3 +826,107 @@ def _validate_human_outcome_audit(
             or content != task_outcome_audit_content(outcome)
         ):
             raise ValueError("Task outcome audit requires matching authority and history")
+
+
+def dispatch_audit_content(
+    fence: ProviderDispatchFence,
+    action: str,
+    *,
+    month: date | None = None,
+    frozen_reason: str | None = None,
+    charged_micro_usd: int | None = None,
+    profile_breach: bool = False,
+) -> dict[str, list[object]]:
+    facts: dict[str, object] = {
+        "attempt_id": str(fence.invocation_id),
+        "request_sha256": fence.request_sha256,
+    }
+    if action == DISPATCH_ARMED:
+        facts.update(
+            phase="armed", version=1, request_bytes=fence.request_bytes,
+            pin_sha256=fence.pin_sha256, projection_sha256=fence.projection_sha256,
+        )
+    else:
+        if month is None:
+            raise ValueError("Dispatch audit requires the original month")
+        facts.update(phase=fence.phase, version=fence.version, month_utc=month.isoformat())
+        if frozen_reason is not None:
+            facts["frozen_reason"] = frozen_reason
+        if charged_micro_usd is not None:
+            facts["charged_micro_usd"] = charged_micro_usd
+        if action == DISPATCH_OUTCOME_RECORDED:
+            if profile_breach:
+                facts["profile_breach"] = True
+            for name in ("response_id", "observed_model", "observed_tier", "input_tokens",
+                         "output_tokens", "http_status"):
+                value = getattr(fence, name)
+                if value is not None:
+                    facts[name] = value
+    return {key: [None, value] for key, value in facts.items()}
+
+
+def _validate_dispatch_audit(
+    session: Session,
+    subject: RuntimeSession,
+    context: ServiceActorContext,
+    action: str,
+    content: Mapping[str, object],
+) -> None:
+    require_session(session)
+    start = session.scalar(select(RuntimeStartTransition).where(
+        RuntimeStartTransition.workspace_id == subject.workspace_id,
+        RuntimeStartTransition.session_id == subject.id,
+        RuntimeStartTransition.to_phase == "running",
+    ))
+    if start is None or start.dispatch_invocation_id is None or subject.phase != "running":
+        raise ValueError("Dispatch audit requires a scoped running start")
+    AuthorizationService().assert_dispatch_fixture(
+        context, workspace_id=subject.workspace_id, invocation_id=start.dispatch_invocation_id,
+    )
+    fence = fences.lock_fence(session, subject.workspace_id, subject.id)
+    if (
+        fence is None or fence.invocation_id != start.dispatch_invocation_id
+        or fence.state_version != subject.state_version
+        or fence.projection_sha256 != start.projection_sha256
+        or fence.pin_sha256 != digest(start.e1_pin)
+        or not is_executable(start.e1_pin)
+    ):
+        raise ValueError("Dispatch audit requires the exact persisted fence")
+    if action == DISPATCH_ARMED:
+        if fence.phase != "armed" or fence.version != 1:
+            raise ValueError("Arming audit requires version one")
+        expected = dispatch_audit_content(fence, action)
+    else:
+        row = session.execute(
+            select(SpendReservation, SpendMonth)
+            .join(SpendMonth, (SpendMonth.scope_key == SpendReservation.scope_key)
+                  & (SpendMonth.month_utc == SpendReservation.month_utc))
+            .join(RuntimeSession, RuntimeSession.id == SpendReservation.runtime_session_id)
+            .where(
+                RuntimeSession.id == subject.id,
+                RuntimeSession.workspace_id == subject.workspace_id,
+            )
+        ).one_or_none()
+        if row is None:
+            raise ValueError("Dispatch audit requires the original reservation")
+        reservation, month = row
+        if action == DISPATCH_OUTCOME_RECORDED:
+            if fence.phase == "armed" or fence.version != 2 or fence.outcome_at is None:
+                raise ValueError("Outcome audit requires the recorded transition")
+        elif action == DISPATCH_PROFILE_BREACH:
+            if (
+                month.frozen_at is None or month.frozen_at < fence.armed_at
+                or month.frozen_reason not in {"profile_breach", "proven_overrun"}
+            ):
+                raise ValueError("Profile-breach audit requires the recorded original-month freeze")
+        profile_breach = content.get("profile_breach") == [None, True]
+        if profile_breach and (
+            action != DISPATCH_OUTCOME_RECORDED or month.frozen_at is None
+        ):
+            raise ValueError("Profile-breach observation requires an original-month freeze")
+        expected = dispatch_audit_content(
+            fence, action, month=month.month_utc, frozen_reason=month.frozen_reason,
+            charged_micro_usd=reservation.charged_micro_usd, profile_breach=profile_breach,
+        )
+    if content != expected:
+        raise ValueError("Dispatch audit content differs from the persisted facts")

@@ -268,7 +268,7 @@ def engine():
             "bizzi_test", "bizzi"
         )
         revisions = connection.execute(text("SELECT version_num FROM alembic_version"))
-        assert revisions.scalars().all() == ["wp30_02"]
+        assert revisions.scalars().all() == ["wp31_01"]
         for table in TABLES:
             assert connection.scalar(text("SELECT count(*) FROM " + table)) == 0
     yield engine

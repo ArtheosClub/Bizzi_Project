@@ -239,7 +239,7 @@ def isolated_bootstrap(execution_policy, tmp_path):
     try:
         config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
         script = ScriptDirectory.from_config(config)
-        revisions = list(reversed(list(script.walk_revisions(base="base", head="wp30_02"))))
+        revisions = list(reversed(list(script.walk_revisions(base="base", head="wp31_01"))))
         steps = [MigrationStep.upgrade_from_script(script.revision_map, rev) for rev in revisions]
         with engine.begin() as conn:
             context = MigrationContext.configure(conn, opts={"fn": lambda heads, ctx: steps})

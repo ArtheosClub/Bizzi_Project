@@ -46,7 +46,7 @@ from app.services.audit_service import AuditService
 from app.services.business_request_intake_service import BusinessRequestIntakeService
 from app.services.enterprise_object_service import EnterpriseObjectService
 from app.services.runtime_start_service import StartStatus
-from tests.slice1_migration import migrate_d2_2
+from tests.slice1_migration import migrate_d2_2, migrate_d2_4b
 
 TOKEN = "synthetic-test-token"
 START_MODELS = (ContextPackage, RuntimeSession, RuntimeStartTransition, RuntimeStartIdempotency)
@@ -80,7 +80,7 @@ def _scenario_engine(execution_policy, request):
     )
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
-    revisions = list(reversed(list(script.walk_revisions(base="base", head="wp30_02"))))
+    revisions = list(reversed(list(script.walk_revisions(base="base", head="wp31_01"))))
 
     def cleanup():
         legacy.dispose()
@@ -313,6 +313,7 @@ def test_selection_and_resolution_fail_closed(scenario, case):
                     WorkspaceProviderConfiguration.id == duplicate_id,
                 ))
                 migrate_d2_2(db.connection(), upgrade=True)
+                migrate_d2_4b(db.connection(), upgrade=True)
         return
     with sessions.begin() as db:
         if case == "zero_agents":

@@ -392,7 +392,9 @@ def migrate_request_content(connection, *, upgrade):
     from tests.slice1_migration import migrate_slice1
 
     heads = MigrationContext.configure(connection).get_current_heads()
-    successors = ("wp25_01", "wp27_01", "wp28_01", "wp28_02", "wp29_01", "wp30_01", "wp30_02")
+    successors = (
+        "wp25_01", "wp27_01", "wp28_01", "wp28_02", "wp29_01", "wp30_01", "wp30_02", "wp31_01",
+    )
     if not upgrade and any(heads == (rev,) for rev in successors):
         migrate_slice1(connection)
     backend = Path(__file__).resolve().parents[1]
@@ -448,7 +450,7 @@ def test_populated_content_refuses_downgrade_before_ddl(intake_client, identity_
     with pytest.raises(DBAPIError, match="WP23 downgrade would discard request content"):
         with connection.begin_nested():
             migrate_request_content(connection, upgrade=False)
-    assert MigrationContext.configure(connection).get_current_heads() == ("wp30_02",)
+    assert MigrationContext.configure(connection).get_current_heads() == ("wp31_01",)
     assert read_objects(connection) == before
 
 

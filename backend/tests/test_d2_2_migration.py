@@ -7,7 +7,7 @@ from alembic.runtime.migration import MigrationContext
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
-from tests.slice1_migration import migrate_d2_2
+from tests.slice1_migration import migrate_d2_2, migrate_d2_4b
 
 
 def _provider_and_config(connection, workspace_id):
@@ -64,6 +64,7 @@ def test_head_refuses_duplicate_workspace_provider_and_preserves_original(identi
 def test_round_trip_preserves_previous_data(identity_db, owner_graph):
     connection = identity_db.connection()
     _, workspace, _ = owner_graph
+    migrate_d2_4b(connection)
     migrate_d2_2(connection)
     _, config_id = _provider_and_config(connection, workspace.id)
     _audit(connection, workspace.id, "fixture.prior", "subject_workspace_id", workspace.id)
@@ -90,6 +91,7 @@ def test_round_trip_preserves_previous_data(identity_db, owner_graph):
 def test_upgrade_refuses_prior_conflict_before_schema_change(identity_db, owner_graph, conflict):
     connection = identity_db.connection()
     _, workspace, _ = owner_graph
+    migrate_d2_4b(connection)
     migrate_d2_2(connection)
     provider_id, _ = _provider_and_config(connection, workspace.id)
     if conflict == "duplicate":
@@ -106,6 +108,7 @@ def test_upgrade_refuses_prior_conflict_before_schema_change(identity_db, owner_
 
 def test_downgrade_refuses_audited_catalog_state(identity_db, owner_graph):
     connection = identity_db.connection()
+    migrate_d2_4b(connection)
     _, workspace, _ = owner_graph
     provider_id, _ = _provider_and_config(connection, workspace.id)
     _audit(connection, workspace.id, "provider.created", "subject_provider_id", provider_id)

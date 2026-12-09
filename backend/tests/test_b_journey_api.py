@@ -93,8 +93,10 @@ def _snapshot(fixture):
     _, sessions, _, _, _ = fixture
     with sessions() as db:
         all_tables = Base.metadata.sorted_tables
-        assert len(all_tables) == 25
-        assert {"spend_months", "spend_reservations"} <= {table.name for table in all_tables}
+        assert len(all_tables) == 26
+        assert {"spend_months", "spend_reservations", "provider_dispatch_fences"} <= {
+            table.name for table in all_tables
+        }
         return {
             table.name: db.execute(select(table).order_by(*table.primary_key)).all()
             for table in all_tables
