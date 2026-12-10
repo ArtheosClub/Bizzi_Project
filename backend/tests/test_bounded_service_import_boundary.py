@@ -14,6 +14,7 @@ import pytest
 APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
     "app.v1_product_policy": set(),
+    "app.v1_product_custody": set(),
     "app.services.openai_request": {"app.services.openai_adapter"},
     "app.services.openai_adapter": set(),
     "app.services.openai_transport": set(),
@@ -328,6 +329,36 @@ def test_v1_product_policy_parser_boundary():
             assert node.level == 0 and node.module in allowed
         if isinstance(node, ast.Name):
             assert node.id not in {"__import__", "compile", "eval", "exec", "open"}
+
+
+def test_v1_product_custody_boundary():
+    tree = ast.parse((APP / "v1_product_custody.py").read_text())
+    allowed_imports = {"__future__", "dataclasses", "os", "stat", "typing"}
+    allowed_os_members = {
+        "O_RDONLY", "O_DIRECTORY", "O_NOFOLLOW", "O_CLOEXEC", "O_NONBLOCK",
+        "open", "fstat", "stat", "read", "close", "geteuid", "stat_result",
+    }
+    assert MATRIX["app.v1_product_custody"] == set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            assert all(alias.name in allowed_imports and alias.asname is None
+                       for alias in node.names)
+        if isinstance(node, ast.ImportFrom):
+            assert node.level == 0 and node.module in allowed_imports
+            assert node.module != "os"
+        if isinstance(node, ast.Name):
+            assert node.id not in {
+                "open", "eval", "exec", "compile", "__import__",
+                "getattr", "setattr", "vars", "globals", "locals",
+            }
+        if isinstance(node, ast.Attribute):
+            if isinstance(node.value, ast.Name) and node.value.id == "os":
+                assert node.attr in allowed_os_members
+            assert node.attr not in {
+                "environ", "getenv", "path", "realpath", "resolve", "expanduser",
+                "system", "popen", "fork", "spawn", "execve", "socket", "connect",
+                "debug", "info", "warning", "error", "exception", "critical", "log",
+            }
 
 
 def test_v1_factory_selects_only_the_existing_list_handler():
