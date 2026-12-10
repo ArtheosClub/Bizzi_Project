@@ -13,6 +13,7 @@ import pytest
 
 APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
+    "app.v1_product_policy": set(),
     "app.services.openai_request": {"app.services.openai_adapter"},
     "app.services.openai_adapter": set(),
     "app.services.openai_transport": set(),
@@ -311,6 +312,22 @@ def test_supabase_verifier_incoming_imports(module, expected):
     source = "from app.core.supabase_verifier import SupabaseTokenVerifier"
     assert violations(source, module) == expected
 
+
+
+def test_v1_product_policy_parser_boundary():
+    tree = ast.parse((APP / "v1_product_policy.py").read_text())
+    allowed = {
+        "__future__", "collections.abc", "dataclasses", "enum", "hashlib", "hmac",
+        "ipaddress", "json", "re", "typing",
+    }
+    assert MATRIX["app.v1_product_policy"] == set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            assert all(alias.name in allowed for alias in node.names)
+        if isinstance(node, ast.ImportFrom):
+            assert node.level == 0 and node.module in allowed
+        if isinstance(node, ast.Name):
+            assert node.id not in {"__import__", "compile", "eval", "exec", "open"}
 
 
 def test_v1_factory_selects_only_the_existing_list_handler():
