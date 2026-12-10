@@ -36,6 +36,8 @@ PATHS = [
     "task_create",
     "intake_service",
     "intake_handler",
+    "intake_authorize",
+    "intake_write",
     "task_repository",
     "eo_repository",
     "audit_repository",
@@ -57,6 +59,8 @@ CASES = [
 @pytest.mark.parametrize("path", PATHS)
 @pytest.mark.parametrize("case", CASES)
 def test_named_path_refuses_before_query_add_flush(monkeypatch, path, case):
+    from fastapi import Response
+
     from app.api.business_request_intake import create_business_request
     from app.cli.bootstrap_owner import bootstrap_owner
     from app.models import AuditRecord, EnterpriseObject, Task, User, Workspace, WorkspaceMembership
@@ -68,7 +72,11 @@ def test_named_path_refuses_before_query_add_flush(monkeypatch, path, case):
     from app.schemas.business_request_intake import BusinessRequestInput
     from app.services.audit_service import AuditService, validate_actor
     from app.services.bootstrap_service import BootstrapService
-    from app.services.business_request_intake_service import BusinessRequestIntakeService
+    from app.services.business_request_intake_service import (
+        BusinessRequestIntakeService,
+        authorize_intake_for_token,
+        create_and_record,
+    )
     from app.services.enterprise_object_service import EnterpriseObjectService
     from app.services.identity_service import IdentityService
     from app.services.task_service import TaskService
@@ -159,7 +167,18 @@ def test_named_path_refuses_before_query_add_flush(monkeypatch, path, case):
     if path == "intake_handler":
         request = Mock()
         request.headers = {"authorization": "Bearer synthetic"}
-        calls[path] = lambda: asyncio.run(create_business_request(request, db, verifier))
+        calls[path] = lambda: asyncio.run(
+            create_business_request(
+                request, (engine, db.info.get(POLICY_KEY)), verifier, Response()
+            )
+        )
+    calls["intake_authorize"] = lambda: authorize_intake_for_token(
+        engine, db.info.get(POLICY_KEY), verifier, token="synthetic", request_id="synthetic"
+    )
+    calls["intake_write"] = lambda: create_and_record(
+        engine, db.info.get(POLICY_KEY), ctx,
+        content=BusinessRequestInput(problem_statement="Synthetic"), request_key="synthetic",
+    )
     with pytest.raises(ScopeViolationError):
         calls[path]()
     for method in ("execute", "scalar", "scalars", "query", "add", "add_all", "flush"):
@@ -413,7 +432,7 @@ CORPUS_SHA256 = {
         'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
     ),
     'backend/app/api/business_request_intake.py': (
-        'c800939c28052e01fecbc41d599df2d201c1cd03f5f7dca00f957b5f24a62272'
+        'db07d4c30420dfc8e489f13822df9e444a87edd13e6fdece0261bb9fdda54d51'
     ),
     'backend/app/api/health.py': (
         'fcc29735819fec8288d87103525ea5b9c3c07683b444b4716344ddb599bff4b3'
@@ -432,6 +451,9 @@ CORPUS_SHA256 = {
     ),
     'backend/app/repositories/audit_record_repository.py': (
         '1bedd743606efca51dafdec797af9dc338de00f18fa3df0d6af255b59396b00e'
+    ),
+    'backend/app/repositories/business_request_idempotency_repository.py': (
+        '0bc1cc91069aec790b559a28ed89a74fde7168a2c3617f504d64d5bd6356e7ca'
     ),
     'backend/app/repositories/enterprise_object_repository.py': (
         '9870d0bd3fc7ea78eb360e7c881022a3a369f803749723f4fcb7bd2ffea2776e'
@@ -467,7 +489,7 @@ CORPUS_SHA256 = {
         'ee129975dd0d7021bcfd1d947de319291f9abd828b2e84028ca0e95293d4e27f'
     ),
     'backend/app/services/business_request_intake_service.py': (
-        'e2a6c4bec0ac8291c0841c43e1456b24ec969a4fd58e6a03d6c8b7515514b8ec'
+        '2d7aef5d287617fa9d19f857a5e7c354343be6c66516658d55808ae01b6ac7da'
     ),
     'backend/app/services/enterprise_object_service.py': (
         '9299d0416481fed1d7f93c4ee70d3b4f57f2321bb7ff3425ceee086d090b0ff5'
@@ -640,6 +662,12 @@ DELEGATED_CALLERS = {
     },
     "context_source_repository.read_source": {"task_view_service.TaskViewService.read"},
     "context_source_repository.list_tasks": {"task_view_service.TaskViewService.list"},
+    "business_request_idempotency_repository.find": {
+        "business_request_intake_service._lookup",
+    },
+    "business_request_idempotency_repository.insert": {
+        "business_request_intake_service._insert",
+    },
     "runtime_start_repository.list_for_task": {"task_view_service.TaskViewService.read"},
     "result_repository.find": {
         "task_view_service.TaskViewService.read", "runtime_result_service._lookup",

@@ -17,6 +17,7 @@ entry is what keeps the import from being removed as unused by a linter.
 
 from app.models.agent_definition import AgentDefinition
 from app.models.audit_record import AuditRecord
+from app.models.business_request_idempotency import BusinessRequestIdempotency
 from app.models.context_package import ContextPackage
 from app.models.decision import Decision
 from app.models.enterprise_object import EnterpriseObject
@@ -52,6 +53,7 @@ __all__ = [
     "AgentConfiguration",
     "AgentDefinition",
     "AuditRecord",
+    "BusinessRequestIdempotency",
     "EnterpriseObject",
     "Decision",
     "Event",

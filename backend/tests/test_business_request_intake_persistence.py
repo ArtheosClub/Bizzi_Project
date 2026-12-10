@@ -1,6 +1,6 @@
-"""WP23 synthetic in-process verification; endpoint commits savepoint only."""
+"""WP23 synthetic in-process verification; with isolated committed HTTP fixtures."""
 
-from contextlib import contextmanager
+import os
 from pathlib import Path
 from uuid import uuid4
 
@@ -11,17 +11,26 @@ from alembic.operations import Operations
 from alembic.runtime.migration import MigrationStep
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
-from sqlalchemy import event, func, inspect, select, text
+from sqlalchemy import create_engine, event, func, inspect, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.business_request_intake import get_token_verifier
 from app.core.actor_context import ActorContext
-from app.core.preproduction_guard import POLICY_KEY
+from app.core.preproduction_guard import POLICY_KEY, require_engine
 from app.core.request_context import RequestIDMiddleware
-from app.db.session import get_db
+from app.db.session import get_engine
 from app.main import create_application
-from app.models import AuditRecord, EnterpriseObject, Event, Task, Workspace
+from app.models import (
+    AuditRecord,
+    BusinessRequestIdempotency,
+    EnterpriseObject,
+    Event,
+    Task,
+    User,
+    Workspace,
+    WorkspaceMembership,
+)
 from app.schemas.business_request_intake import MAX_BODY_BYTES, BusinessRequestInput
 from app.services.enterprise_object_service import EnterpriseObjectService, FreshBusinessRequest
 from app.services.task_service import TaskService
@@ -39,33 +48,71 @@ CONTENT_FIELDS = (
 
 
 @pytest.fixture
-def intake_client(identity_db, owner_graph, verifier, execution_policy):
-    connection = identity_db.connection()
-    fastapi_app = create_application(execution_policy)
-    app = RequestIDMiddleware(fastapi_app)
-
-    @contextmanager
-    def client_session():
-        with Session(
-            bind=connection,
-            join_transaction_mode="create_savepoint",
-            info={POLICY_KEY: execution_policy},
-        ) as db:
-            yield db
-
-    def session_provider():
-        with client_session() as db:
-            yield db
-
-    previous = dict(fastapi_app.dependency_overrides)
-    fastapi_app.dependency_overrides[get_db] = session_provider
-    fastapi_app.dependency_overrides[get_token_verifier] = lambda: verifier
+def isolated_intake(execution_policy):
+    url = os.environ["DATABASE_URL"]
+    admin = create_engine(url)
+    schema = f"intake_{uuid4().hex}"
+    engine = create_engine(url, connect_args={"options": f"-c search_path={schema}"})
+    require_engine(admin, execution_policy)
+    require_engine(engine, execution_policy)
+    with admin.begin() as conn:
+        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
     try:
-        with TestClient(app, raise_server_exceptions=False) as client:
-            yield client
+        config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+        script = ScriptDirectory.from_config(config)
+        steps = [
+            MigrationStep.upgrade_from_script(script.revision_map, revision)
+            for revision in reversed(list(script.walk_revisions()))
+        ]
+        with engine.begin() as conn:
+            context = MigrationContext.configure(conn, opts={"fn": lambda heads, ctx: steps})
+            with Operations.context(context):
+                context.run_migrations()
+        sessions = sessionmaker(bind=engine, info={POLICY_KEY: execution_policy})
+        with sessions.begin() as db:
+            user = User(auth_issuer="synthetic-issuer", auth_subject="synthetic-owner")
+            db.add(user)
+            db.flush()
+            workspace = Workspace(owner_id=user.id, name="Synthetic intake")
+            db.add(workspace)
+            db.flush()
+            member = WorkspaceMembership(user_id=user.id, workspace_id=workspace.id, role="owner")
+            db.add(member)
+            db.flush()
+            actor = ActorContext(user.id, workspace.id, member.id, "synthetic-intake")
+        yield engine, sessions, actor
     finally:
-        fastapi_app.dependency_overrides.clear()
-        fastapi_app.dependency_overrides.update(previous)
+        engine.dispose()
+        try:
+            with admin.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        finally:
+            admin.dispose()
+
+
+@pytest.fixture
+def intake_db(isolated_intake):
+    with isolated_intake[1]() as db:
+        yield db
+
+
+@pytest.fixture
+def intake_owner(intake_db, isolated_intake):
+    actor = isolated_intake[2]
+    return (
+        intake_db.get(User, actor.actor_id),
+        intake_db.get(Workspace, actor.workspace_id),
+        intake_db.get(WorkspaceMembership, actor.membership_id),
+    )
+
+
+@pytest.fixture
+def intake_client(isolated_intake, verifier, execution_policy):
+    fastapi_app = create_application(execution_policy)
+    fastapi_app.dependency_overrides[get_engine] = lambda: (isolated_intake[0], execution_policy)
+    fastapi_app.dependency_overrides[get_token_verifier] = lambda: verifier
+    with TestClient(RequestIDMiddleware(fastapi_app), raise_server_exceptions=False) as client:
+        yield client
 
 
 def counts(db):
@@ -76,7 +123,7 @@ def counts(db):
 
 
 def post(client, body=MINIMAL, token="synthetic-test-token", *, headers=None):
-    headers = dict(headers or {})
+    headers = {"Idempotency-Key": "synthetic-key"} | (headers or {})
     if token:
         headers["Authorization"] = "Bearer " + token
     response = client.post("/business-requests", content=body, headers=headers)
@@ -85,26 +132,28 @@ def post(client, body=MINIMAL, token="synthetic-test-token", *, headers=None):
 
 
 @pytest.mark.parametrize("body", [MINIMAL, FULL])
-def test_pair_created_and_attributed_after_savepoint_commit(
-    intake_client, identity_db, owner_graph, body
+def test_pair_created_and_attributed_after_commit(
+    intake_client, intake_db, intake_owner, body
 ):
-    user, workspace, member = owner_graph
+    user, workspace, member = intake_owner
     response = post(intake_client, body)
     assert response.status_code == 201
     assert set(response.json()) == {"task_id"}
-    assert counts(identity_db) == [1, 1, 2, 1]
-    task = identity_db.scalar(select(Task))
-    obj = identity_db.scalar(select(EnterpriseObject))
+    assert counts(intake_db) == [1, 1, 2, 1]
+    witness = intake_db.scalars(select(BusinessRequestIdempotency)).one()
+    task = intake_db.scalar(select(Task))
+    obj = intake_db.scalar(select(EnterpriseObject))
     assert str(task.id) == response.json()["task_id"]
     assert task.phase == obj.phase == "active"
     assert task.source_object_id == obj.id
+    assert witness.task_id == task.id and witness.enterprise_object_id == obj.id
     assert obj.type == "business_request" and obj.owner_id == user.id
     assert task.workspace_id == obj.workspace_id == workspace.id
-    recorded = identity_db.scalars(select(Event)).one()
+    recorded = intake_db.scalars(select(Event)).one()
     assert recorded.event_type == "task.created" and recorded.subject_kind == "Task"
     assert recorded.subject_id == recorded.task_id == task.id
     assert recorded.workspace_id == workspace.id
-    audits = list(identity_db.scalars(select(AuditRecord)))
+    audits = list(intake_db.scalars(select(AuditRecord)))
     assert {a.action for a in audits} == {"task.created", "enterprise_object.created"}
     assert all(
         (a.actor_id, a.membership_id, a.workspace_id) == (user.id, member.id, workspace.id)
@@ -144,7 +193,7 @@ def test_pair_created_and_attributed_after_savepoint_commit(
     ],
 )
 def test_denials_precede_validation_and_write_nothing(
-    intake_client, identity_db, owner_graph, verifier, case, status
+    intake_client, intake_db, intake_owner, verifier, case, status
 ):
     token = "synthetic-test-token"
     body = "{"
@@ -163,8 +212,8 @@ def test_denials_precede_validation_and_write_nothing(
     if case == "deactivated":
         from datetime import UTC, datetime
 
-        owner_graph[0].deactivated_at = datetime.now(UTC)
-        identity_db.flush()
+        intake_owner[0].deactivated_at = datetime.now(UTC)
+        intake_db.commit()
     if case == "extra":
         body = '{"problem_statement":"Synthetic","synthetic-private-key":"synthetic-private"}'
     if case == "duplicate":
@@ -182,7 +231,7 @@ def test_denials_precede_validation_and_write_nothing(
         response.json()["error"]["code"]
         == {401: "unauthenticated", 404: "not_found", 422: "validation_error"}[status]
     )
-    assert counts(identity_db) == [0, 0, 0, 0]
+    assert counts(intake_db) == [0, 0, 0, 0]
 
 
 @pytest.mark.parametrize(
@@ -199,8 +248,8 @@ def test_denials_precede_validation_and_write_nothing(
         "commit",
     ],
 )
-def test_failure_rolls_back_pair_and_sanitizes_500(
-    intake_client, identity_db, monkeypatch, caplog, point
+def test_failure_rolls_back_pair_and_sanitizes_error(
+    intake_client, intake_db, monkeypatch, caplog, point
 ):
     def fail(mapper, connection, target):
         if (
@@ -257,7 +306,7 @@ def test_failure_rolls_back_pair_and_sanitizes_500(
         def before_commit(db):
             if counts(db) == [1, 1, 2, 1]:
                 observed.append(point)
-            raise ValueError("synthetic-private")
+                raise ValueError("synthetic-private")
 
         event.listen(Session, "before_commit", before_commit)
     else:
@@ -273,38 +322,47 @@ def test_failure_rolls_back_pair_and_sanitizes_500(
             event.remove(model, "before_insert", fail)
     if point in {"after_event", "commit", "event_insert", "event_refused", "link"}:
         assert observed == [point]
-    assert response.status_code == 500
-    assert response.json() == {
-        "error": {"code": "internal_error", "message": "Unexpected server error."}
-    }
-    assert counts(identity_db) == [0, 0, 0, 0]
+    code = {"commit": "intake_unknown", "event_insert": "intake_absent"}.get(point)
+    if code is None:
+        assert response.status_code == 500
+        assert response.json() == {
+            "error": {"code": "internal_error", "message": "Unexpected server error."}
+        }
+    else:
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == code
+    assert intake_db.scalar(select(func.count()).select_from(BusinessRequestIdempotency)) == 0
+    assert counts(intake_db) == [0, 0, 0, 0]
 
     assert "Synthetic workload" not in caplog.text
     assert "synthetic-private" not in caplog.text
     messages = [r for r in caplog.records if r.message == "Business request intake failed"]
-    assert len(messages) == 1 and not messages[0].exc_info
-    assert messages[0].request_id == response.headers["X-Request-Id"]
+    if code is None:
+        assert len(messages) == 1 and not messages[0].exc_info
+        assert messages[0].request_id == response.headers["X-Request-Id"]
+    else:
+        assert not messages
 
 
-def test_body_limit_uses_streamed_bytes_not_content_length(intake_client, identity_db):
+def test_body_limit_uses_streamed_bytes_not_content_length(intake_client, intake_db):
     raw = MINIMAL.encode().ljust(MAX_BODY_BYTES, b" ")
     assert post(intake_client, raw, headers={"Content-Length": "1"}).status_code == 201
     oversized = post(intake_client, raw + b" ", headers={"Content-Length": "1"})
     assert oversized.status_code == 422
     assert post(intake_client, raw + b" ", token=None).status_code == 401
-    assert counts(identity_db) == [1, 1, 2, 1]
+    assert counts(intake_db) == [1, 1, 2, 1]
 
 
 @pytest.mark.parametrize("body", [MINIMAL, FULL])
-def test_archive_unarchive_preserve_content(intake_client, identity_db, owner_graph, body):
+def test_archive_unarchive_preserve_content(intake_client, intake_db, intake_owner, body):
     assert post(intake_client, body).status_code == 201
-    user, workspace, member = owner_graph
+    user, workspace, member = intake_owner
     context = ActorContext(user.id, workspace.id, member.id, "synthetic-lifecycle")
-    obj = identity_db.scalar(select(EnterpriseObject))
+    obj = intake_db.scalar(select(EnterpriseObject))
     object_id = obj.id
     snapshot = tuple(getattr(obj, name) for name in CONTENT_FIELDS)
-    connection = identity_db.connection()
-    info = identity_db.info.copy()
+    connection = intake_db.connection()
+    info = intake_db.info.copy()
     for transition, phase in (
         (EnterpriseObjectService.archive, "archived"),
         (EnterpriseObjectService.unarchive, "active"),
@@ -394,6 +452,7 @@ def migrate_request_content(connection, *, upgrade):
     heads = MigrationContext.configure(connection).get_current_heads()
     successors = (
         "wp25_01", "wp27_01", "wp28_01", "wp28_02", "wp29_01", "wp30_01", "wp30_02", "wp31_01",
+        "wp23_02",
     )
     if not upgrade and any(heads == (rev,) for rev in successors):
         migrate_slice1(connection)
@@ -443,14 +502,21 @@ def test_upgrade_preserves_legacy_rows_and_existing_constraints(identity_db, own
     ]
 
 
-def test_populated_content_refuses_downgrade_before_ddl(intake_client, identity_db):
-    assert post(intake_client, FULL).status_code == 201
+def test_populated_content_refuses_downgrade_before_ddl(identity_db, owner_graph):
+    from app.services.business_request_intake_service import BusinessRequestIntakeService
+
+    user, workspace, member = owner_graph
+    BusinessRequestIntakeService.create(
+        identity_db,
+        actor_context=ActorContext(user.id, workspace.id, member.id, "synthetic-legacy"),
+        content=BusinessRequestInput.from_body(FULL.encode()),
+    )
     connection = identity_db.connection()
     before = read_objects(connection)
     with pytest.raises(DBAPIError, match="WP23 downgrade would discard request content"):
         with connection.begin_nested():
             migrate_request_content(connection, upgrade=False)
-    assert MigrationContext.configure(connection).get_current_heads() == ("wp31_01",)
+    assert MigrationContext.configure(connection).get_current_heads() == ("wp23_02",)
     assert read_objects(connection) == before
 
 

@@ -62,6 +62,10 @@ MATRIX = {
     },
     "app.repositories.runtime_start_repository": {
         "app.services.runtime_start_service", "app.services.decision_service",
+        "app.services.business_request_intake_service",
+    },
+    "app.repositories.business_request_idempotency_repository": {
+        "app.services.business_request_intake_service",
     },
     "app.repositories.context_package_repository": {"app.services.context_package_service"},
     "app.repositories.synthetic_resolution_repository": {"app.services.runtime_start_service"},
@@ -479,11 +483,15 @@ def test_a19_forbids_product_import_call_and_reexport(source, module, package):
     }
 
 
-def test_intake_has_only_create_calls_and_no_transaction_or_orm_mutation():
+def test_intake_has_exact_owner_and_no_direct_domain_mutation():
     path = APP / "services/business_request_intake_service.py"
     tree = ast.parse(path.read_text())
     imported = targets(path.read_text(), "app.services.business_request_intake_service")
-    assert imported == {"app.services.task_service", "app.services.enterprise_object_service"}
+    assert imported == {
+        "app.services.task_service", "app.services.enterprise_object_service",
+        "app.repositories.runtime_start_repository",
+        "app.repositories.business_request_idempotency_repository",
+    }
     calls = [
         node
         for node in ast.walk(tree)
@@ -491,12 +499,9 @@ def test_intake_has_only_create_calls_and_no_transaction_or_orm_mutation():
     ]
     for call in calls:
         assert call.func.attr not in {
-            "commit",
-            "rollback",
             "close",
             "add",
             "flush",
-            "execute",
             "archive",
             "unarchive",
             "get_by_id",
@@ -516,11 +521,80 @@ def test_intake_has_only_create_calls_and_no_transaction_or_orm_mutation():
         isinstance(node, ast.Assign) and any(isinstance(t, ast.Attribute) for t in node.targets)
         for node in ast.walk(tree)
     )
+    locations = {
+        node.name: node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
+    }
+
+    def statements(function):
+        return sorted(
+            (call for call in ast.walk(function) if isinstance(call, ast.Call)),
+            key=lambda call: (call.lineno, call.col_offset),
+        )
+
+    def member(call):
+        return ast.unparse(call.func)
+
+    writer = locations["create_and_record"]
+    assert {
+        (name, member(call))
+        for name, function in locations.items()
+        for call in statements(function)
+        if isinstance(call.func, ast.Attribute)
+        and call.func.attr in {"begin", "commit", "rollback", "execute", "scalar"}
+    } == {
+        ("create_and_record", "db.commit"), ("create_and_record", "db.rollback"),
+        ("create_and_record", "db.scalar"),
+        ("authorize_intake_for_token", "db.begin"),
+        ("authorize_intake_for_token", "db.execute"),
+        ("_resolve", "db.begin"), ("_resolve", "db.execute"),
+    }
+    locks = {
+        "runtime_start_repository.try_key", "runtime_start_repository.wait_key",
+        "lock_for_runtime_configuration", "runtime_start_repository.lock_authority",
+    }
+    assert [
+        (name, member(call))
+        for name, function in locations.items()
+        for call in statements(function)
+        if member(call).startswith("runtime_start_repository.") or member(call) in locks
+    ] == [
+        ("create_and_record", "runtime_start_repository.try_key"),
+        ("create_and_record", "runtime_start_repository.wait_key"),
+        ("create_and_record", "lock_for_runtime_configuration"),
+        ("create_and_record", "runtime_start_repository.lock_authority"),
+    ]
+    assert [
+        (alias.name, alias.asname)
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and node.module == "app.repositories.workspace_repository"
+        for alias in node.names
+    ] == [("lock_for_runtime_configuration", None)]
+    with_writer = next(node for node in ast.walk(writer) if isinstance(node, ast.With))
+    assert ast.unparse(with_writer.body[0]) == "require_session(db)"
+    assert locks <= {member(call) for call in statements(with_writer)}
+    for name in ("_lookup", "_insert"):
+        assert ast.unparse(locations[name].body[0]) == "require_session(session)"
+    for name in ("authorize_intake_for_token", "_resolve"):
+        assert [
+            ast.unparse(call.args[0])
+            for call in statements(locations[name])
+            if member(call) == "db.execute"
+        ] == ["text('SET TRANSACTION READ ONLY')"]
+    assert "'READ COMMITTED'" in ast.unparse(writer)
+    assert "'REPEATABLE READ'" in ast.unparse(locations["_resolve"])
     # Router imports neither primitive nor protected repository.
     router_source = (APP / "api/business_request_intake.py").read_text()
     assert targets(router_source, "app.api.business_request_intake") == {
         "app.services.business_request_intake_service"
     }
+    assert {
+        alias.name
+        for node in ast.walk(ast.parse(router_source))
+        if isinstance(node, ast.ImportFrom)
+        and node.module == "app.services.business_request_intake_service"
+        for alias in node.names
+    } == {"IntakeState", "authorize_intake_for_token", "create_and_record"}
 
 
 def test_intake_matrix_does_not_admit_direct_repositories():
