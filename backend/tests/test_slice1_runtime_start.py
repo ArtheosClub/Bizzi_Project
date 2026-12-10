@@ -24,6 +24,7 @@ from app.models import (
     AgentConfiguration,
     AgentDefinition,
     AuditRecord,
+    BusinessRequestIdempotency,
     ContextPackage,
     EnterpriseObject,
     Event,
@@ -150,6 +151,12 @@ def scenario(execution_policy, verifier, request):
         with sessions.begin() as db:
             clear_slice(db, fixture)
             ws = fixture.actor.workspace_id
+            if MigrationContext.configure(db.connection()).get_current_heads() == ("wp23_02",):
+                db.execute(
+                    delete(BusinessRequestIdempotency).where(
+                        BusinessRequestIdempotency.workspace_id == ws
+                    )
+                )
             for cls in (
                 Event,
                 AuditRecord,

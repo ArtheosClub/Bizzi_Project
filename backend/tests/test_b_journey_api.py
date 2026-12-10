@@ -59,7 +59,7 @@ def journey(reviewed):  # noqa: F811
     with _client(reviewed) as client:
         intake = client.post(
             "/business-requests",
-            headers=TOKEN,
+            headers=TOKEN | {"Idempotency-Key": "synthetic-v2-journey"},
             json={
                 "problem_statement": "An inventory review takes too long",
                 "desired_outcome": "Shorten the review window",
@@ -93,8 +93,11 @@ def _snapshot(fixture):
     _, sessions, _, _, _ = fixture
     with sessions() as db:
         all_tables = Base.metadata.sorted_tables
-        assert len(all_tables) == 26
-        assert {"spend_months", "spend_reservations", "provider_dispatch_fences"} <= {
+        assert len(all_tables) == 27
+        assert {
+            "spend_months", "spend_reservations", "provider_dispatch_fences",
+            "business_request_idempotency",
+        } <= {
             table.name for table in all_tables
         }
         return {

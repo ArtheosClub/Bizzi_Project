@@ -1,6 +1,5 @@
 """A-20 strict DTO and authorization-before-streaming tests."""
 
-from contextlib import nullcontext
 from unittest.mock import Mock
 
 import pytest
@@ -10,23 +9,22 @@ from sqlalchemy import create_engine
 
 from app.api.business_request_intake import router
 from app.core.errors import register_error_handlers
-from app.core.preproduction_guard import LOCAL_TEST_POLICY, POLICY_KEY
+from app.core.preproduction_guard import LOCAL_TEST_POLICY
 from app.core.request_context import RequestIDMiddleware
-from app.db.session import get_db
+from app.db.session import get_engine
 from app.schemas.business_request_intake import BusinessRequestInput
 
 
 @pytest.mark.parametrize("body", ["{}", "{", "[]", '{"actor_id":"synthetic"}'])
 @pytest.mark.parametrize("header", [None, "Bearer synthetic-test-token", "Basic synthetic"])
-def test_default_verifier_rejects_before_body_and_database(body, header):
+def test_default_verifier_rejects_before_body_and_database(body, header, monkeypatch):
     api = FastAPI()
     register_error_handlers(api)
     api.include_router(router)
-    db = Mock()
-    db.info = {POLICY_KEY: LOCAL_TEST_POLICY}
-    db.get_bind.return_value = create_engine("postgresql+psycopg://bizzi@localhost:5433/bizzi_test")
-    db.begin.return_value = nullcontext()
-    api.dependency_overrides[get_db] = lambda: db
+    engine = create_engine("postgresql+psycopg://bizzi@localhost:5433/bizzi_test")
+    connect = Mock(side_effect=AssertionError("Unexpected connection"))
+    monkeypatch.setattr(engine, "connect", connect)
+    api.dependency_overrides[get_engine] = lambda: (engine, LOCAL_TEST_POLICY)
     with TestClient(RequestIDMiddleware(api)) as client:
         response = client.post(
             "/business-requests", content=body, headers={"Authorization": header} if header else {}
@@ -34,8 +32,7 @@ def test_default_verifier_rejects_before_body_and_database(body, header):
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthenticated"
     assert response.headers["X-Request-Id"]
-    db.execute.assert_not_called()
-    db.scalar.assert_not_called()
+    connect.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -90,3 +87,32 @@ def test_omission_false_and_whitespace_are_preserved():
     assert supplied.model_dump(exclude_unset=True) == {
         "problem_statement": " Synthetic ", "approval_required": False
     }
+
+
+@pytest.mark.parametrize(
+    "values",
+    [[], [b""], [b" leading"], [b"trailing "], [b"\x7f"], [b"a" * 129], [b"a", b"b"]],
+)
+def test_invalid_request_key_never_reads_body(monkeypatch, values):
+    import asyncio
+
+    from fastapi import Request, Response
+    from fastapi.exceptions import RequestValidationError
+
+    from app.api import business_request_intake
+
+    admit = Mock()
+    monkeypatch.setattr(business_request_intake, "authorize_intake_for_token", admit)
+
+    async def receive():
+        pytest.fail("Rejected header must not receive the body")
+
+    request = Request(
+        {"type": "http", "headers": [(b"idempotency-key", value) for value in values]},
+        receive=receive,
+    )
+    with pytest.raises(RequestValidationError):
+        asyncio.run(business_request_intake.create_business_request(
+            request, (Mock(), LOCAL_TEST_POLICY), Mock(), Response()
+        ))
+    admit.assert_called_once()
