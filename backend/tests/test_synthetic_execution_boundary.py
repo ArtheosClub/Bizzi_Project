@@ -372,6 +372,12 @@ def test_compose_refuses_business_factory_provider_and_session(monkeypatch):
 
 # Fixed bounded corpus: any changed/new source must be reviewed, never silently classified.
 CORPUS_SHA256 = {
+    "backend/app/v1_application.py": (
+        "e4a1c6f9506849a92401114a04ffd8cb34e10f86fef07f33432833783fb90a1b"
+    ),
+    "backend/app/cli/bootstrap_recover.py": (
+        "f04c2dd0d67a58f18a2c59bf459938b62aa165dcda853adfbe4d924137204b37"
+    ),
     "backend/app/repositories/provider_dispatch_repository.py":
         "f1c7401fa57e51f77285ee34ebe33a3654197fc8101e5ad5cdb9033b00365e56",
     "backend/app/services/provider_dispatch_service.py":
@@ -719,6 +725,8 @@ def test_current_business_paths_reach_require_session():
     files = {p.relative_to(root).as_posix(): p for folder in
              ("services", "repositories", "api", "cli")
              for p in (root / "backend/app" / folder).rglob("*.py")}
+    v1_factory = "backend/app/v1_application.py"
+    files[v1_factory] = root / v1_factory
     assert set(files) == set(CORPUS_SHA256), "new/missing static module requires review"
     observed = {key: set() for key in DELEGATED_CALLERS}
     evidence = []
