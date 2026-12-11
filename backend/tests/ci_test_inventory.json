@@ -63,6 +63,7 @@
     "tests/test_user_persistence.py",
     "tests/test_v1_application.py",
     "tests/test_v1_product_policy.py",
+    "tests/test_v1_product_custody.py",
     "tests/test_workspace_membership_model.py",
     "tests/test_workspace_membership_persistence.py",
     "tests/test_workspace_model.py",
