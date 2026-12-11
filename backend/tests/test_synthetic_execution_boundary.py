@@ -409,6 +409,9 @@ CORPUS_SHA256 = {
     "backend/app/v1_launcher.py": (
         "1c0106b5d69bd44a46411325cf1b6cd6e83aa33f284d1183f411c2e2aff196f8"
     ),
+    "backend/app/v1_migration_operator.py": (
+        "ad510d1c35c0bf8ffcf8cc9bbbd4b50143c24dfb15aacc552153f112b5af559a"
+    ),
     "backend/app/cli/bootstrap_recover.py": (
         "f04c2dd0d67a58f18a2c59bf459938b62aa165dcda853adfbe4d924137204b37"
     ),
@@ -780,6 +783,8 @@ def test_current_business_paths_reach_require_session():
     files[v1_task_list_adapter] = root / v1_task_list_adapter
     v1_launcher = "backend/app/v1_launcher.py"
     files[v1_launcher] = root / v1_launcher
+    v1_migration_operator = "backend/app/v1_migration_operator.py"
+    files[v1_migration_operator] = root / v1_migration_operator
     assert set(files) == set(CORPUS_SHA256), "new/missing static module requires review"
     observed = {key: set() for key in DELEGATED_CALLERS}
     evidence = []
