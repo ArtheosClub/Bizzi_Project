@@ -13,11 +13,14 @@ import pytest
 
 APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
-    "app.v1_product_policy": {"app.v1_launcher", "app.v1_product_connection"},
+    "app.v1_product_policy": {
+        "app.v1_launcher", "app.v1_product_connection", "app.v1_migration_operator",
+    },
     "app.v1_product_custody": {"app.v1_launcher"},
     "app.v1_product_connection": {"app.v1_launcher", "app.v1_task_list_adapter"},
     "app.v1_task_list_adapter": {"app.v1_launcher"},
     "app.v1_launcher": set(),
+    "app.v1_migration_operator": set(),
     "app.services.openai_request": {"app.services.openai_adapter"},
     "app.services.openai_adapter": set(),
     "app.services.openai_transport": set(),
@@ -326,7 +329,9 @@ def test_v1_product_policy_parser_boundary():
         "__future__", "collections.abc", "dataclasses", "enum", "hashlib", "hmac",
         "ipaddress", "json", "re", "typing",
     }
-    assert MATRIX["app.v1_product_policy"] == {"app.v1_launcher", "app.v1_product_connection"}
+    assert MATRIX["app.v1_product_policy"] == {
+        "app.v1_launcher", "app.v1_product_connection", "app.v1_migration_operator",
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             assert all(alias.name in allowed for alias in node.names)
@@ -334,6 +339,46 @@ def test_v1_product_policy_parser_boundary():
             assert node.level == 0 and node.module in allowed
         if isinstance(node, ast.Name):
             assert node.id not in {"__import__", "compile", "eval", "exec", "open"}
+
+
+def test_v1_migration_operator_boundary():
+    tree = ast.parse((APP / "v1_migration_operator.py").read_text())
+    permitted = {
+        "json": {"dumps"},
+        "hashlib": {"sha256"},
+        "dataclasses": {"dataclass"},
+        "pathlib": {"Path"},
+        "typing": {"Literal", "NoReturn"},
+        "alembic.operations": {"Operations"},
+        "alembic.runtime.migration": {"MigrationContext", "MigrationStep"},
+        "alembic.script": {"ScriptDirectory"},
+        "sqlalchemy": {"Connection", "Engine", "text"},
+        "sqlalchemy.exc": {"SQLAlchemyError"},
+        "app.core.errors": {"AppError"},
+        "app.v1_product_policy": {"DatabaseDestination"},
+    }
+    assert MATRIX["app.v1_migration_operator"] == set()
+    entry, = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+              and node.name == "admit"]
+    refusal = ast.parse("_refuse()").body[0]
+    assert [ast.dump(node) for node in entry.body] == [ast.dump(refusal)]
+    forbidden = {
+        "__import__", "compile", "eval", "exec", "open", "getattr", "setattr",
+        "environ", "run_env", "from_config", "getenv", "get_settings", "system", "popen",
+        "create_engine", "import_module", "autogenerate", "autocommit_block", "stamp",
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            assert all(alias.name == "json" and alias.asname is None for alias in node.names)
+        if isinstance(node, ast.ImportFrom):
+            assert node.level == 0 and node.module in permitted
+            assert all(alias.name in permitted[node.module] for alias in node.names)
+        if isinstance(node, ast.Name):
+            assert node.id not in forbidden
+        if isinstance(node, ast.Attribute):
+            assert node.attr not in forbidden
+            if isinstance(node.value, ast.Name) and node.value.id == "json":
+                assert node.attr in permitted["json"]
 
 
 def test_v1_product_custody_boundary():
