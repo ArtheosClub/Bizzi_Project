@@ -89,3 +89,4 @@ one decision per file. Template: `0000-adr-template.md`.
 | [0040](0040-v1-login-venue-and-bootstrap-recovery.md) | V1 login venue and bootstrap recovery | Accepted |
 | [0041](0041-v2-intake-transaction-and-request-key.md) | V2 intake service-owned transaction and durable request key | Accepted |
 | [0042](0042-v1-product-execution-boundary.md) | V1 product execution boundary on the Owner's Mac | Accepted |
+| [0043](0043-v1-product-schema-migration-operator.md) | V1 product schema migration operator | Accepted |
