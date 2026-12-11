@@ -400,6 +400,15 @@ CORPUS_SHA256 = {
     "backend/app/v1_product_custody.py": (
         "c51aa6085ffdd575597b71da9e542d3aa3fed10e67f7b58946a8f971d5e4e9a9"
     ),
+    "backend/app/v1_product_connection.py": (
+        "814c536e6de61ae4e4deac7f6136320d5ba99ade664b4fbf803b7ccfff035637"
+    ),
+    "backend/app/v1_task_list_adapter.py": (
+        "912aa6da646f7d8ba047452f9b6f371dbc97ba25c48442d207aa0dc3ebdd396d"
+    ),
+    "backend/app/v1_launcher.py": (
+        "1c0106b5d69bd44a46411325cf1b6cd6e83aa33f284d1183f411c2e2aff196f8"
+    ),
     "backend/app/cli/bootstrap_recover.py": (
         "f04c2dd0d67a58f18a2c59bf459938b62aa165dcda853adfbe4d924137204b37"
     ),
@@ -765,6 +774,12 @@ def test_current_business_paths_reach_require_session():
     files[v1_product_policy] = root / v1_product_policy
     v1_product_custody = "backend/app/v1_product_custody.py"
     files[v1_product_custody] = root / v1_product_custody
+    v1_product_connection = "backend/app/v1_product_connection.py"
+    files[v1_product_connection] = root / v1_product_connection
+    v1_task_list_adapter = "backend/app/v1_task_list_adapter.py"
+    files[v1_task_list_adapter] = root / v1_task_list_adapter
+    v1_launcher = "backend/app/v1_launcher.py"
+    files[v1_launcher] = root / v1_launcher
     assert set(files) == set(CORPUS_SHA256), "new/missing static module requires review"
     observed = {key: set() for key in DELEGATED_CALLERS}
     evidence = []

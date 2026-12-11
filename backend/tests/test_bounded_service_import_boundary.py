@@ -13,8 +13,11 @@ import pytest
 
 APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
-    "app.v1_product_policy": set(),
-    "app.v1_product_custody": set(),
+    "app.v1_product_policy": {"app.v1_launcher", "app.v1_product_connection"},
+    "app.v1_product_custody": {"app.v1_launcher"},
+    "app.v1_product_connection": {"app.v1_launcher", "app.v1_task_list_adapter"},
+    "app.v1_task_list_adapter": {"app.v1_launcher"},
+    "app.v1_launcher": set(),
     "app.services.openai_request": {"app.services.openai_adapter"},
     "app.services.openai_adapter": set(),
     "app.services.openai_transport": set(),
@@ -34,6 +37,7 @@ MATRIX = {
     "app.repositories.spend_ledger_repository": {"app.services.spend_ledger_service"},
     "app.core.supabase_verifier": {
         "app.cli.bootstrap_owner", "app.cli.bootstrap_recover", "app.v1_application",
+        "app.v1_launcher",
     },
     "app.services.agent_definition_service": {"app.services.agent_definition_service"},
     "app.repositories.agent_definition_repository": {
@@ -308,6 +312,7 @@ def test_production_import_boundary_and_required_target_presence():
     ("app.v1_application", set()),
     ("app.api.business_request_intake", {"app.core.supabase_verifier"}),
     ("app.services.bootstrap_service", {"app.core.supabase_verifier"}),
+    ("app.v1_launcher", set()),
 ])
 def test_supabase_verifier_incoming_imports(module, expected):
     source = "from app.core.supabase_verifier import SupabaseTokenVerifier"
@@ -321,7 +326,7 @@ def test_v1_product_policy_parser_boundary():
         "__future__", "collections.abc", "dataclasses", "enum", "hashlib", "hmac",
         "ipaddress", "json", "re", "typing",
     }
-    assert MATRIX["app.v1_product_policy"] == set()
+    assert MATRIX["app.v1_product_policy"] == {"app.v1_launcher", "app.v1_product_connection"}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             assert all(alias.name in allowed for alias in node.names)
@@ -338,7 +343,7 @@ def test_v1_product_custody_boundary():
         "O_RDONLY", "O_DIRECTORY", "O_NOFOLLOW", "O_CLOEXEC", "O_NONBLOCK",
         "open", "fstat", "stat", "read", "close", "geteuid", "stat_result",
     }
-    assert MATRIX["app.v1_product_custody"] == set()
+    assert MATRIX["app.v1_product_custody"] == {"app.v1_launcher"}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             assert all(alias.name in allowed_imports and alias.asname is None
@@ -359,6 +364,159 @@ def test_v1_product_custody_boundary():
                 "system", "popen", "fork", "spawn", "execve", "socket", "connect",
                 "debug", "info", "warning", "error", "exception", "critical", "log",
             }
+
+
+def _v1_fixture_boundary(module, allowed, incoming):
+    tree = ast.parse((APP / f"{module}.py").read_text())
+    assert MATRIX["app." + module] == incoming
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            assert all(alias.name in allowed and alias.asname is None for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0 and node.module in allowed
+            assert all(alias.name != "*" for alias in node.names)
+            assert all(
+                alias.asname is None or (
+                    node.module == "app.api.health" and alias.name == "router"
+                    and alias.asname == "health_router"
+                ) for alias in node.names
+            )
+            if node.module == "app.v1_product_connection" and module == "v1_task_list_adapter":
+                assert {alias.name for alias in node.names} == {
+                    "ProductConnectionError", "check_connection",
+                }
+        elif isinstance(node, ast.Name):
+            assert node.id not in {
+                "__import__", "compile", "eval", "exec", "open", "getattr", "setattr",
+                "get_settings", "os", "socket", "subprocess", "uvicorn",
+            }
+        elif isinstance(node, ast.Attribute):
+            assert node.attr not in {
+                "open", "getenv", "environ", "dotenv", "exec_driver_sql", "socket", "serve",
+                "get_settings", "import_module", "_settings_build_values",
+            }
+    return tree
+
+
+def _v1_static_statements(tree):
+    return [
+        ast.literal_eval(call.args[0])
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "text"
+    ]
+
+
+def _v1_called_names(tree):
+    return {
+        call.func.id for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+    }
+
+
+def test_v1_task_list_connection_boundary():
+    tree = _v1_fixture_boundary(
+        "v1_product_connection",
+        {"typing", "sqlalchemy", "sqlalchemy.exc", "app.core.errors", "app.v1_product_policy"},
+        {"app.v1_launcher", "app.v1_task_list_adapter"},
+    )
+    assert _v1_static_statements(tree) == [
+        "SELECT current_database(), current_user, pg_catalog.host(pg_catalog.inet_server_addr()), "
+        "pg_catalog.inet_server_port(), pg_catalog.pg_is_in_recovery(), "
+        "(SELECT system_identifier::text FROM pg_catalog.pg_control_system())",
+    ]
+    factory, = [
+        item for item in tree.body
+        if isinstance(item, ast.FunctionDef) and item.name == "create_task_list_engine"
+    ]
+    assert not any(
+        isinstance(node, ast.Attribute) and node.attr in {"connect", "execute", "begin"}
+        for node in ast.walk(factory)
+    )
+
+
+def test_v1_task_list_adapter_boundary():
+    tree = _v1_fixture_boundary(
+        "v1_task_list_adapter",
+        {
+            "base64", "json", "re", "datetime", "uuid", "sqlalchemy", "sqlalchemy.exc",
+            "app.core.actor_context", "app.core.authentication", "app.core.authorization",
+            "app.core.errors", "app.schemas.task_journey", "app.v1_product_connection",
+        },
+        {"app.v1_launcher"},
+    )
+    assert "create_engine" not in _v1_called_names(tree)
+    assert _v1_static_statements(tree) == [
+        "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
+        "SELECT id, deactivated_at FROM public.users WHERE auth_issuer = :issuer "
+        "AND auth_subject = :subject",
+        "SELECT m.id AS membership_id, m.user_id AS member_id, m.workspace_id, m.role, "
+        "w.owner_id AS workspace_owner_id FROM public.workspace_memberships AS m "
+        "JOIN public.workspaces AS w ON w.id = m.workspace_id WHERE m.user_id = :user_id LIMIT 2",
+        "SELECT id, phase, created_at FROM public.tasks WHERE workspace_id = :workspace_id "
+        "ORDER BY created_at DESC, id ASC LIMIT :limit_plus_one",
+        "SELECT id, phase, created_at FROM public.tasks WHERE workspace_id = :workspace_id "
+        "AND (created_at < :c OR (created_at = :c AND id > :i)) "
+        "ORDER BY created_at DESC, id ASC LIMIT :limit_plus_one",
+    ]
+
+    executions = [
+        call for call in ast.walk(tree)
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "execute"
+    ]
+    assert all(
+        call.args and isinstance(call.args[0], ast.Name) and not call.keywords
+        for call in executions
+    )
+    assert {call.args[0].id: len(call.args) for call in executions} == {
+        "_SET_TRANSACTION": 1, "_READ_IDENTITY": 2, "_READ_MEMBERSHIP": 2, "statement": 2,
+    }
+    assert len(executions) == 4
+    page_statements = [
+        node.value for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "statement" for target in node.targets
+        )
+    ]
+    assert all(isinstance(value, ast.Name) for value in page_statements)
+    assert [value.id for value in page_statements] == ["_FIRST_PAGE", "_NEXT_PAGE"]
+
+
+def test_v1_task_list_launcher_boundary():
+    tree = _v1_fixture_boundary(
+        "v1_launcher",
+        {
+            "dataclasses", "pathlib", "re", "typing", "fastapi", "fastapi.exceptions", "sqlalchemy",
+            "app.api.health", "app.core.authentication", "app.core.config", "app.core.errors",
+            "app.core.request_context", "app.core.supabase_verifier", "app.schemas.task_journey",
+            "app.v1_product_policy", "app.v1_product_custody", "app.v1_product_connection",
+            "app.v1_task_list_adapter",
+        },
+        set(),
+    )
+    functions = {
+        node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
+    }
+    assert len(functions["admit"].body) == 1
+    assert isinstance(functions["admit"].body[0], ast.Raise)
+    assert _v1_called_names(functions["admit"]) == {"LaunchRefused"}
+    assembly_calls = {"create_task_list_engine", "parse_manifest", "read_credential",
+                      "SupabaseTokenVerifier", "_Admission"}
+    assert assembly_calls <= _v1_called_names(functions["_assemble_fixture"])
+    assert all(
+        not (assembly_calls & _v1_called_names(node))
+        for name, node in functions.items() if name != "_assemble_fixture"
+    )
+    assert "Settings" not in _v1_called_names(tree)
+    settings_calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+        and node.value.id == "Settings"
+    ]
+    assert [node.attr for node in settings_calls] == ["model_construct"]
+    assert settings_calls[0] in ast.walk(functions["_assemble_fixture"])
+    assert not _v1_static_statements(tree)
 
 
 def test_v1_factory_selects_only_the_existing_list_handler():
