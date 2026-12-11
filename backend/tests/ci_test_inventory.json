@@ -68,6 +68,8 @@
     "tests/test_v1_task_list_adapter.py",
     "tests/test_v1_launcher.py",
     "tests/test_v1_migration_operator.py",
+    "tests/test_v1_bootstrap_adapter.py",
+    "tests/test_v1_recovery_adapter.py",
     "tests/test_workspace_membership_model.py",
     "tests/test_workspace_membership_persistence.py",
     "tests/test_workspace_model.py",
