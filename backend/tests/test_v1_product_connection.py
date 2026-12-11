@@ -129,3 +129,60 @@ def test_synthetic_pg_probe_checks_real_shape_and_refuses_product_pin(identity_d
     database, role, address, port, recovery, system_id = row
     assert (database, role, recovery) == ("bizzi_test", "bizzi", False)
     assert address is not None and type(port) is int and system_id.isdecimal()
+
+
+@pytest.mark.parametrize("operation", ["task_list", "bootstrap", "recovery"])
+def test_operation_factory_and_q0_share_exact_role(operation, monkeypatch):
+    manifest = fixture_manifest()
+    checkout = Mock(side_effect=AssertionError("unexpected checkout"))
+    monkeypatch.setattr(Engine, "connect", checkout)
+    engine = product.create_operation_engine(manifest, b"synthetic-only", operation)
+    try:
+        role = {
+            "task_list": manifest.database_roles.task_list,
+            "bootstrap": manifest.database_roles.bootstrap,
+            "recovery": manifest.database_roles.recovery,
+        }[operation]
+        assert engine.url.username == role
+        assert engine.hide_parameters and isinstance(engine.pool, NullPool)
+        fake = Mock()
+        monkeypatch.setattr(product, "create_engine", fake)
+        product.create_operation_engine(manifest, b"synthetic-only", operation)
+        assert fake.call_args.kwargs["connect_args"] == {
+            "application_name": f"bizzi_v1_{operation}",
+            "connect_timeout": 5,
+        }
+        connection = Mock()
+        row = list(_probe_row(manifest))
+        row[1] = role
+        connection.execute.return_value.one.return_value = row
+        product.check_connection(connection, manifest, operation=operation)
+        row[1] = "wrong_operation_role"
+        with pytest.raises(product.ProductConnectionError) as error:
+            product.check_connection(connection, manifest, operation=operation)
+        assert_refusal(error.value)
+        checkout.assert_not_called()
+    finally:
+        engine.dispose()
+
+
+class _OperationString(str):
+    pass
+
+
+@pytest.mark.parametrize(
+    "operation", ["unknown", "Bootstrap", None, False, [], _OperationString("task_list")]
+)
+def test_invalid_operation_refuses_before_factory_or_probe(operation, monkeypatch):
+    manifest = fixture_manifest()
+    factory = Mock()
+    connection = Mock()
+    monkeypatch.setattr(product, "create_engine", factory)
+    with pytest.raises(product.ProductConnectionError) as error:
+        product.create_operation_engine(manifest, b"synthetic-only", operation)
+    assert_refusal(error.value)
+    with pytest.raises(product.ProductConnectionError) as error:
+        product.check_connection(connection, manifest, operation=operation)
+    assert_refusal(error.value)
+    factory.assert_not_called()
+    connection.execute.assert_not_called()

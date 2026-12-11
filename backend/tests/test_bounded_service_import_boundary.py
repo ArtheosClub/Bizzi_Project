@@ -17,10 +17,15 @@ MATRIX = {
         "app.v1_launcher", "app.v1_product_connection", "app.v1_migration_operator",
     },
     "app.v1_product_custody": {"app.v1_launcher"},
-    "app.v1_product_connection": {"app.v1_launcher", "app.v1_task_list_adapter"},
+    "app.v1_product_connection": {
+        "app.v1_launcher", "app.v1_task_list_adapter", "app.v1_bootstrap_adapter",
+        "app.v1_recovery_adapter",
+    },
     "app.v1_task_list_adapter": {"app.v1_launcher"},
     "app.v1_launcher": set(),
     "app.v1_migration_operator": set(),
+    "app.v1_bootstrap_adapter": set(),
+    "app.v1_recovery_adapter": set(),
     "app.services.openai_request": {"app.services.openai_adapter"},
     "app.services.openai_adapter": set(),
     "app.services.openai_transport": set(),
@@ -462,21 +467,227 @@ def test_v1_task_list_connection_boundary():
     tree = _v1_fixture_boundary(
         "v1_product_connection",
         {"typing", "sqlalchemy", "sqlalchemy.exc", "app.core.errors", "app.v1_product_policy"},
-        {"app.v1_launcher", "app.v1_task_list_adapter"},
+        {
+            "app.v1_launcher", "app.v1_task_list_adapter", "app.v1_bootstrap_adapter",
+            "app.v1_recovery_adapter",
+        },
     )
     assert _v1_static_statements(tree) == [
         "SELECT current_database(), current_user, pg_catalog.host(pg_catalog.inet_server_addr()), "
         "pg_catalog.inet_server_port(), pg_catalog.pg_is_in_recovery(), "
         "(SELECT system_identifier::text FROM pg_catalog.pg_control_system())",
     ]
-    factory, = [
-        item for item in tree.body
-        if isinstance(item, ast.FunctionDef) and item.name == "create_task_list_engine"
+    factories = {
+        item.name: item for item in tree.body
+        if isinstance(item, ast.FunctionDef)
+        and item.name in {"create_task_list_engine", "create_operation_engine"}
+    }
+    assert set(factories) == {"create_task_list_engine", "create_operation_engine"}
+    for factory in factories.values():
+        assert not any(
+            isinstance(node, ast.Attribute) and node.attr in {"connect", "execute", "begin"}
+            for node in ast.walk(factory)
+        )
+
+
+def test_v1_bootstrap_adapter_boundary():
+    permitted = {
+        "app.core.authentication": {"authenticate", "TokenVerifier"},
+        "app.core.errors": {"AppError"},
+        "app.services.audit_actions": {
+            "BOOTSTRAP_ACTIONS",
+            "MEMBERSHIP_BOOTSTRAP_CREATED",
+            "USER_BOOTSTRAP_CREATED",
+            "WORKSPACE_BOOTSTRAP_CREATED",
+        },
+        "app.v1_product_connection": {"ProductConnectionError", "check_connection"},
+        "dataclasses": {"dataclass"},
+        "json": {"dumps"},
+        "sqlalchemy": {"Engine", "Connection", "text"},
+        "sqlalchemy.exc": {"IntegrityError", "DBAPIError"},
+        "typing": {"cast", "Protocol", "Literal", "NoReturn"},
+        "uuid": {"uuid4", "UUID"},
+    }
+    tree = _v1_fixture_boundary("v1_bootstrap_adapter", set(permitted), set())
+    functions = {
+        node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
+    }
+    assert [ast.dump(node) for node in functions["admit"].body] == [
+        ast.dump(ast.parse("_refuse()").body[0])
     ]
-    assert not any(
-        isinstance(node, ast.Attribute) and node.attr in {"connect", "execute", "begin"}
-        for node in ast.walk(factory)
+    assert "create_engine" not in _v1_called_names(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            assert all(
+                alias.name == "json" and alias.asname is None for alias in node.names
+            )
+        if isinstance(node, ast.ImportFrom):
+            assert all(alias.name in permitted[node.module] for alias in node.names)
+        if isinstance(node, ast.Attribute):
+            if isinstance(node.value, ast.Name) and node.value.id == "json":
+                assert node.attr in permitted["json"]
+    statements = {
+        node.targets[0].id: ast.literal_eval(node.value.args[0])
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Name)
+        and node.value.func.id == "text"
+    }
+    assert statements == {
+        "_ACQUIRE": "SELECT pg_catalog.pg_advisory_xact_lock(424242, 1)",
+        "_BEGIN": "SET TRANSACTION ISOLATION LEVEL READ COMMITTED",
+        "_INSERT_AUDITS": "INSERT INTO audit_records (id, workspace_id, action, actor_id, "
+        "membership_id, subject_user_id, subject_workspace_id, "
+        "subject_workspace_membership_id, content) VALUES (:id, "
+        ":workspace, :action, NULL, NULL, :user_subject, "
+        ":workspace_subject, :membership_subject, CAST(:content AS "
+        "jsonb))",
+        "_INSERT_MEMBERSHIP": "INSERT INTO workspace_memberships (id, user_id, "
+        "workspace_id, role) VALUES (:id, :user, :workspace, 'owner')",
+        "_INSERT_USER": "INSERT INTO users (id, auth_issuer, auth_subject) VALUES (:id, "
+        ":issuer, :subject)",
+        "_INSERT_WORKSPACE": "INSERT INTO workspaces (id, owner_id, name) VALUES (:id, "
+        ":owner, :name)",
+        "_PREVIOUS_TIMEOUT": "SHOW lock_timeout",
+        "_PRIOR_AUDIT": "SELECT id FROM audit_records WHERE action IN (:user_action, "
+        ":workspace_action, :membership_action) LIMIT 1",
+        "_PRIOR_IDENTITY": "SELECT id FROM users WHERE auth_issuer = :issuer AND "
+        "auth_subject = :subject LIMIT 1",
+        "_READ_AUDITS": "SELECT action, workspace_id, actor_id, membership_id, "
+        "subject_user_id, subject_workspace_id, "
+        "subject_workspace_membership_id, content, created_at FROM "
+        "audit_records WHERE action IN (:user_action, :workspace_action, "
+        ":membership_action) LIMIT 4",
+        "_READ_MEMBERSHIPS": "SELECT id, user_id, workspace_id, role FROM "
+        "workspace_memberships LIMIT 2",
+        "_READ_USERS": "SELECT id, auth_issuer, auth_subject, deactivated_at FROM users "
+        "LIMIT 2",
+        "_READ_WORKSPACES": "SELECT id, name, owner_id FROM workspaces LIMIT 2",
+        "_RESTORE_TIMEOUT": "SELECT pg_catalog.set_config('lock_timeout', :previous, true)",
+        "_SCOPE_STATE": "SELECT pg_catalog.current_schema(), "
+        "pg_catalog.current_schemas(true), "
+        "pg_catalog.pg_my_temp_schema()::bigint, "
+        "pg_catalog.current_database(), current_user",
+        "_SET_PATH": "SELECT pg_catalog.set_config('search_path', pg_catalog.format('%I, "
+        "pg_temp', CAST(:schema AS text)), true)",
+        "_SET_TIMEOUT": "SET LOCAL lock_timeout = '2s'",
+    }
+    assert len(_v1_static_statements(tree)) == len(statements)
+    executions = [
+        call
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "execute"
+    ]
+    assert all(
+        call.args and isinstance(call.args[0], ast.Name) and not call.keywords
+        for call in executions
     )
+    assert sorted(call.args[0].id for call in executions) == sorted(statements)
+    probes = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "check_connection"
+    ]
+    (probe,) = probes
+    assert probe in ast.walk(functions["_bootstrap_transaction"])
+    assert [ast.unparse(arg) for arg in probe.args] == ["connection", "manifest"]
+    assert {kw.arg: ast.literal_eval(kw.value) for kw in probe.keywords} == {
+        "operation": "bootstrap"
+    }
+
+
+def test_v1_recovery_adapter_boundary():
+    permitted = {
+        "app.core.authentication": {"authenticate", "TokenVerifier"},
+        "app.core.errors": {"AppError"},
+        "app.services.audit_actions": {
+            "BOOTSTRAP_ACTIONS",
+            "MEMBERSHIP_BOOTSTRAP_CREATED",
+            "USER_BOOTSTRAP_CREATED",
+            "WORKSPACE_BOOTSTRAP_CREATED",
+        },
+        "app.v1_product_connection": {"ProductConnectionError", "check_connection"},
+        "dataclasses": {"dataclass"},
+        "sqlalchemy": {"Engine", "Connection", "text"},
+        "typing": {"Literal", "NoReturn"},
+        "uuid": {"UUID"},
+    }
+    tree = _v1_fixture_boundary("v1_recovery_adapter", set(permitted), set())
+    functions = {
+        node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
+    }
+    assert [ast.dump(node) for node in functions["admit"].body] == [
+        ast.dump(ast.parse("_refuse()").body[0])
+    ]
+    assert "create_engine" not in _v1_called_names(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            assert all(
+                alias.name == "json" and alias.asname is None for alias in node.names
+            )
+        if isinstance(node, ast.ImportFrom):
+            assert all(alias.name in permitted[node.module] for alias in node.names)
+        if isinstance(node, ast.Attribute):
+            if isinstance(node.value, ast.Name) and node.value.id == "json":
+                assert node.attr in permitted["json"]
+    statements = {
+        node.targets[0].id: ast.literal_eval(node.value.args[0])
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Name)
+        and node.value.func.id == "text"
+    }
+    assert statements == {
+        "_BEGIN": "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
+        "_READ_AUDITS": "SELECT action, workspace_id, actor_id, membership_id, "
+        "subject_user_id, subject_workspace_id, "
+        "subject_workspace_membership_id, content FROM audit_records WHERE "
+        "action IN (:user_action, :workspace_action, :membership_action) "
+        "LIMIT 4",
+        "_READ_MEMBERSHIPS": "SELECT id, user_id, workspace_id, role FROM "
+        "workspace_memberships LIMIT 2",
+        "_READ_USERS": "SELECT id, auth_issuer, auth_subject, deactivated_at FROM users "
+        "LIMIT 2",
+        "_READ_WORKSPACES": "SELECT id, name, owner_id FROM workspaces LIMIT 2",
+        "_SCOPE_STATE": "SELECT pg_catalog.current_schema(), "
+        "pg_catalog.current_schemas(true), "
+        "pg_catalog.pg_my_temp_schema()::bigint, "
+        "pg_catalog.current_database(), current_user",
+        "_SET_PATH": "SELECT pg_catalog.set_config('search_path', pg_catalog.format('%I, "
+        "pg_temp', CAST(:schema AS text)), true)",
+    }
+    assert len(_v1_static_statements(tree)) == len(statements)
+    executions = [
+        call
+        for call in ast.walk(tree)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "execute"
+    ]
+    assert all(
+        call.args and isinstance(call.args[0], ast.Name) and not call.keywords
+        for call in executions
+    )
+    assert sorted(call.args[0].id for call in executions) == sorted(statements)
+    probes = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "check_connection"
+    ]
+    (probe,) = probes
+    assert probe in ast.walk(functions["_read_snapshot"])
+    assert [ast.unparse(arg) for arg in probe.args] == ["connection", "manifest"]
+    assert {kw.arg: ast.literal_eval(kw.value) for kw in probe.keywords} == {
+        "operation": "recovery"
+    }
 
 
 def test_v1_task_list_adapter_boundary():

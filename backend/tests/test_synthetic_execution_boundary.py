@@ -401,7 +401,7 @@ CORPUS_SHA256 = {
         "c51aa6085ffdd575597b71da9e542d3aa3fed10e67f7b58946a8f971d5e4e9a9"
     ),
     "backend/app/v1_product_connection.py": (
-        "814c536e6de61ae4e4deac7f6136320d5ba99ade664b4fbf803b7ccfff035637"
+        "fcdf35aec136587ac4b0661a56484cbde1e4999a9bc65d8d15a515b564338150"
     ),
     "backend/app/v1_task_list_adapter.py": (
         "912aa6da646f7d8ba047452f9b6f371dbc97ba25c48442d207aa0dc3ebdd396d"
@@ -411,6 +411,12 @@ CORPUS_SHA256 = {
     ),
     "backend/app/v1_migration_operator.py": (
         "ad510d1c35c0bf8ffcf8cc9bbbd4b50143c24dfb15aacc552153f112b5af559a"
+    ),
+    "backend/app/v1_bootstrap_adapter.py": (
+        "10aca32a128a714b8ab74863b5e5cd112eadc11535eccd9a7f1708c48469f18d"
+    ),
+    "backend/app/v1_recovery_adapter.py": (
+        "ee875296c2f780ed689c84399caa79bb856d99439cccfcf4f72c170ee280c362"
     ),
     "backend/app/cli/bootstrap_recover.py": (
         "f04c2dd0d67a58f18a2c59bf459938b62aa165dcda853adfbe4d924137204b37"
@@ -785,6 +791,10 @@ def test_current_business_paths_reach_require_session():
     files[v1_launcher] = root / v1_launcher
     v1_migration_operator = "backend/app/v1_migration_operator.py"
     files[v1_migration_operator] = root / v1_migration_operator
+    v1_bootstrap_adapter = "backend/app/v1_bootstrap_adapter.py"
+    files[v1_bootstrap_adapter] = root / v1_bootstrap_adapter
+    v1_recovery_adapter = "backend/app/v1_recovery_adapter.py"
+    files[v1_recovery_adapter] = root / v1_recovery_adapter
     assert set(files) == set(CORPUS_SHA256), "new/missing static module requires review"
     observed = {key: set() for key in DELEGATED_CALLERS}
     evidence = []

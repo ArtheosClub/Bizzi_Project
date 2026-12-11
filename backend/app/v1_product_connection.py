@@ -1,4 +1,4 @@
-"""Task-list connection factory and destination check for the closed V1 slice."""
+"""Operation-specific connection factory and destination check for closed V1."""
 
 from typing import NoReturn
 
@@ -20,7 +20,23 @@ class ProductConnectionError(AppError):
         super().__init__("Unexpected server error.")
 
 
+def _operation_role(roles: DatabaseRoles, operation: str) -> str:
+    return {"task_list": roles.task_list, "bootstrap": roles.bootstrap,
+            "recovery": roles.recovery}[operation]
+
+
 def create_task_list_engine(manifest: V1ProductManifest, credential: bytes) -> Engine:
+    return create_operation_engine(manifest, credential, "task_list")
+
+
+_OPERATIONS = ("task_list", "bootstrap", "recovery")
+
+
+def create_operation_engine(
+    manifest: V1ProductManifest, credential: bytes, operation: str,
+) -> Engine:
+    if type(operation) is not str or operation not in _OPERATIONS:
+        _refuse()
     if (
         type(manifest) is not V1ProductManifest
         or type(manifest.database) is not DatabaseDestination
@@ -32,7 +48,7 @@ def create_task_list_engine(manifest: V1ProductManifest, credential: bytes) -> E
         _refuse()
 
     destination = manifest.database
-    role = manifest.database_roles.task_list
+    role = _operation_role(manifest.database_roles, operation)
     if (
         destination.driver != "postgresql+psycopg"
         or destination.address not in ("127.0.0.1", "::1")
@@ -59,7 +75,7 @@ def create_task_list_engine(manifest: V1ProductManifest, credential: bytes) -> E
             ),
             hide_parameters=True,
             poolclass=NullPool,
-            connect_args={"application_name": "bizzi_v1_task_list", "connect_timeout": 5},
+            connect_args={"application_name": f"bizzi_v1_{operation}", "connect_timeout": 5},
         )
     except SQLAlchemyError:
         pass
@@ -74,8 +90,12 @@ def _refuse() -> NoReturn:
         raise
 
 
-def check_connection(connection: Connection, manifest: object) -> None:
-    """Check Q0 inside the caller's already-configured read-only transaction."""
+def check_connection(
+    connection: Connection, manifest: object, operation: str = "task_list",
+) -> None:
+    """Check Q0 inside the caller's already-configured transaction."""
+    if type(operation) is not str or operation not in _OPERATIONS:
+        _refuse()
     if (
         type(manifest) is not V1ProductManifest
         or type(manifest.database) is not DatabaseDestination
@@ -90,7 +110,7 @@ def check_connection(connection: Connection, manifest: object) -> None:
     else:
         database = manifest.database
         expected = (
-            database.name, manifest.database_roles.task_list, database.address,
+            database.name, _operation_role(manifest.database_roles, operation), database.address,
             database.port, False, database.server_id,
         )
         expected_types = (str, str, str, int, bool, str)
