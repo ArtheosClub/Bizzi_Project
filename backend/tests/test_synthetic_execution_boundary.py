@@ -412,6 +412,15 @@ CORPUS_SHA256 = {
     "backend/app/v1_migration_operator.py": (
         "ad510d1c35c0bf8ffcf8cc9bbbd4b50143c24dfb15aacc552153f112b5af559a"
     ),
+    "backend/app/v1_migration_launcher.py": (
+        "468c670eceb317c47036cfec254c010cf95bdb7e2b1107938dc6a090eac96178"
+    ),
+    "backend/app/v1_migration_custody.py": (
+        "86b9db5c0cbc731b2fadceca7dd56e6caa2dbe381bf16d57039080eb14577fd6"
+    ),
+    "backend/app/v1_migration_window.py": (
+        "6e80303bec8efc1d888bcf0c510bcb40faa42d9e7acfe6ecbbdf7441b4f3ebbd"
+    ),
     "backend/app/v1_bootstrap_adapter.py": (
         "10aca32a128a714b8ab74863b5e5cd112eadc11535eccd9a7f1708c48469f18d"
     ),
@@ -791,6 +800,12 @@ def test_current_business_paths_reach_require_session():
     files[v1_launcher] = root / v1_launcher
     v1_migration_operator = "backend/app/v1_migration_operator.py"
     files[v1_migration_operator] = root / v1_migration_operator
+    v1_migration_launcher = "backend/app/v1_migration_launcher.py"
+    files[v1_migration_launcher] = root / v1_migration_launcher
+    v1_migration_custody = "backend/app/v1_migration_custody.py"
+    files[v1_migration_custody] = root / v1_migration_custody
+    v1_migration_window = "backend/app/v1_migration_window.py"
+    files[v1_migration_window] = root / v1_migration_window
     v1_bootstrap_adapter = "backend/app/v1_bootstrap_adapter.py"
     files[v1_bootstrap_adapter] = root / v1_bootstrap_adapter
     v1_recovery_adapter = "backend/app/v1_recovery_adapter.py"
