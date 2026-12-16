@@ -1217,7 +1217,8 @@ def test_v1_migration_launcher_boundary():
     }
     assert {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
             for alias in node.names} == {
-        "ast", "hashlib", "json", "logging", "math", "os", "re", "time", "types", "psycopg", "sqlalchemy",
+        "ast", "hashlib", "json", "logging", "math", "os", "re", "time", "types",
+        "typing", "psycopg", "sqlalchemy",
     }
     public = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
               and not node.name.startswith("_")}
@@ -1233,7 +1234,7 @@ def test_v1_migration_custody_boundary():
     assert MATRIX["app.v1_migration_custody"] == {"app.v1_migration_launcher"}
     assert not any(isinstance(node, ast.ImportFrom) for node in ast.walk(tree))
     assert {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
-            for alias in node.names} == {"os", "stat"}
+            for alias in node.names} == {"os", "stat", "typing"}
     assert {node.name for node in tree.body if isinstance(node, ast.FunctionDef)
             and not node.name.startswith("_")} == {"read_migrator_secret"}
     paths = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
@@ -1244,9 +1245,12 @@ def test_v1_migration_custody_boundary():
 def test_v1_migration_window_boundary():
     tree = ast.parse((APP / "v1_migration_window.py").read_text(), feature_version=(3, 9))
     assert MATRIX["app.v1_migration_window"] == {"app.v1_migration_launcher"}
-    assert not any(isinstance(node, ast.ImportFrom) for node in ast.walk(tree))
+    assert {node.module: {alias.name for alias in node.names}
+            for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)} == {
+        "__future__": {"annotations"},
+    }
     assert {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
-            for alias in node.names} == {"os", "time"}
+            for alias in node.names} == {"os", "time", "typing"}
     assert {node.name for node in tree.body if isinstance(node, ast.FunctionDef)
             and not node.name.startswith("_")} == {"run_window_once"}
     assert not any(isinstance(node, ast.Constant) and isinstance(node.value, str)

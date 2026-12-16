@@ -9,13 +9,14 @@ import os
 import re
 import time
 import types
+import typing
 
 import psycopg
 import sqlalchemy
 
-from app.v1_product_policy import DatabaseDestination
 from app.v1_migration_custody import read_migrator_secret
 from app.v1_migration_window import run_window_once
+from app.v1_product_policy import DatabaseDestination
 
 _ROLE = "bizzi_v1_migrate"
 _TARGET = "wp23_02"
@@ -37,40 +38,40 @@ _FIXED_FIELDS = {
 }
 
 
-def _require(condition):
+def _require(condition: object) -> None:
     if not condition:
         raise ValueError(_REFUSAL)
 
 
-def _unique_pairs(pairs):
-    result = {}
+def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
     for key, value in pairs:
         _require(key not in result)
         result[key] = value
     return result
 
 
-def _forbid_constant(_value):
+def _forbid_constant(_value: str) -> typing.NoReturn:
     raise ValueError(_REFUSAL)
 
 
-def _exact(value, expected):
+def _exact(value: object, expected: object) -> bool:
     return type(value) is type(expected) and value == expected
 
 
-def _bytes_pin(raw, expected):
+def _bytes_pin(raw: bytes, expected: str) -> None:
     _require(type(raw) is bytes and type(expected) is str and _SHA.fullmatch(expected))
     _require(hashlib.sha256(raw).hexdigest() == expected)
 
 
-def _json_pin(raw, expected):
+def _json_pin(raw: bytes, expected: str) -> typing.Any:
     _require(type(raw) is bytes and 0 < len(raw) <= _MAX_JSON)
     _bytes_pin(raw, expected)
     return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs,
                       parse_constant=_forbid_constant)
 
 
-def _destination(datum, expected, pin):
+def _destination(datum: typing.Any, expected: DatabaseDestination, pin: str) -> None:
     _require(type(expected) is DatabaseDestination and type(datum) is dict)
     canonical = {key: getattr(expected, key) for key in _DESTINATION_FIELDS}
     for key, value in canonical.items():
@@ -86,12 +87,12 @@ def _destination(datum, expected, pin):
     _bytes_pin(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode(), pin)
 
 
-def _migration_metadata(source):
+def _migration_metadata(source: bytes) -> dict[str, object]:
     names = {"revision", "down_revision", "branch_labels", "depends_on"}
-    values = {}
+    values: dict[str, object] = {}
     for statement in ast.parse(source).body:
         if isinstance(statement, ast.AnnAssign):
-            targets = (statement.target,)
+            targets: typing.Sequence[ast.expr] = (statement.target,)
         elif isinstance(statement, ast.Assign):
             targets = statement.targets
         else:
@@ -99,14 +100,19 @@ def _migration_metadata(source):
         for target in targets:
             if isinstance(target, ast.Name) and target.id in names:
                 _require(target.id not in values)
+                if statement.value is None:
+                    raise ValueError(_REFUSAL)
                 values[target.id] = ast.literal_eval(statement.value)
     _require(set(values) == names)
     return values
 
 
-def _revision_graph(raw, expected_pins, manifest, sources):
+def _revision_graph(
+    raw: bytes, expected_pins: str, manifest: typing.Any, sources: dict[str, bytes],
+) -> dict[str, typing.Any]:
     pins = _json_pin(raw, expected_pins)
-    _require(type(pins) is dict and pins["head"] == _SOURCE and pins["tree"] == _TREE and pins["r15"] == _R15)
+    _require(type(pins) is dict and pins["head"] == _SOURCE and pins["tree"] == _TREE)
+    _require(pins["r15"] == _R15)
     revisions, files = pins["revisions"], pins["files"]
     _require(type(revisions) is list and type(files) is dict and len(revisions) == len(files) == 22)
     _require(type(manifest) is list and len(manifest) == 22 and type(sources) is dict)
@@ -114,7 +120,8 @@ def _revision_graph(raw, expected_pins, manifest, sources):
     observed_ids, observed_files = set(), set()
     previous = None
     for entry, revision in zip(manifest, revisions, strict=True):
-        _require(type(revision) is str and _REVISION.fullmatch(revision) and revision not in observed_ids)
+        _require(type(revision) is str and _REVISION.fullmatch(revision))
+        _require(revision not in observed_ids)
         _require(type(entry) is dict and set(entry) == {"revision", "filename", "sha256"})
         name = entry["filename"]
         _require(_exact(entry["revision"], revision))
@@ -129,7 +136,7 @@ def _revision_graph(raw, expected_pins, manifest, sources):
         observed_ids.add(revision)
         observed_files.add(name)
     _require(revisions[-1] == _TARGET)
-    return pins
+    return typing.cast("dict[str, typing.Any]", pins)
 
 
 class _VerifiedMigrationGrant:
@@ -138,8 +145,20 @@ class _VerifiedMigrationGrant:
     __slots__ = ("_authority", "uid", "attempt", "destination", "destination_pin",
                  "manifest_pin", "worker_pin", "custody_binding")
 
-    def __init__(self, *, authority, uid, attempt, destination, destination_pin,
-                 manifest_pin, worker_pin, custody_binding):
+    _authority: object
+    uid: int
+    attempt: typing.Any
+    destination: DatabaseDestination
+    destination_pin: str
+    manifest_pin: str
+    worker_pin: str
+    custody_binding: typing.Any
+
+    def __init__(
+        self, *, authority: object, uid: int, attempt: typing.Any,
+        destination: DatabaseDestination, destination_pin: str, manifest_pin: str,
+        worker_pin: str, custody_binding: typing.Any,
+    ) -> None:
         _require(authority is _AUTHORITY)
         for key, value in (
             ("_authority", authority), ("uid", uid), ("attempt", attempt),
@@ -149,28 +168,33 @@ class _VerifiedMigrationGrant:
         ):
             object.__setattr__(self, key, value)
 
-    def __setattr__(self, _name, _value):
+    def __setattr__(self, _name: str, _value: object) -> None:
         raise AttributeError(_REFUSAL)
 
-    def __delattr__(self, _name):
+    def __delattr__(self, _name: str) -> None:
         raise AttributeError(_REFUSAL)
 
 
-def _active(grant, deadline):
+def _active(grant: object, deadline: float) -> bool:
     if type(grant) is not _VerifiedMigrationGrant or grant._authority is not _AUTHORITY:
         return False
     now = time.time()
     return (
         type(grant.uid) is int and grant.uid > 0 and grant.uid == os.geteuid()
         and grant.custody_binding.uid == grant.uid
-        and grant.attempt.slot_start <= now < min(grant.attempt.slot_end, grant.attempt.expiry, deadline)
+        and grant.attempt.slot_start <= now
+        and now < min(grant.attempt.slot_end, grant.attempt.expiry, deadline)
         and grant.attempt.still_authorized() is True
     )
 
 
-def _prepare(grant, manifest_raw, revision_pins_raw, sources, worker_raw):
+def _prepare(
+    grant: _VerifiedMigrationGrant, manifest_raw: bytes, revision_pins_raw: bytes,
+    sources: dict[str, bytes], worker_raw: bytes,
+) -> tuple[bytes, dict[str, typing.Any]]:
     manifest = _json_pin(manifest_raw, grant.manifest_pin)
-    _require(type(manifest) is dict and set(manifest) == {*_FIXED_FIELDS, "destination", "revisions"})
+    _require(type(manifest) is dict)
+    _require(set(manifest) == {*_FIXED_FIELDS, "destination", "revisions"})
     _require(all(_exact(manifest[key], value) for key, value in _FIXED_FIELDS.items()))
     _destination(manifest["destination"], grant.destination, grant.destination_pin)
     pins = _revision_graph(revision_pins_raw, _REVISION_PINS, manifest["revisions"], sources)
@@ -178,22 +202,27 @@ def _prepare(grant, manifest_raw, revision_pins_raw, sources, worker_raw):
     return worker_raw, pins
 
 
-def _load_worker(worker_raw):
-    namespace = {"__name__": "_p5_pinned_worker"}
+def _load_worker(worker_raw: bytes) -> types.FunctionType:
+    namespace: dict[str, object] = {"__name__": "_p5_pinned_worker"}
     exec(compile(worker_raw, "<p5-pinned-worker>", "exec", dont_inherit=True), namespace)
     worker = namespace.get("migrate")
-    _require(type(worker) is types.FunctionType and worker.__globals__ is namespace and worker.__name__ == "migrate")
+    if type(worker) is not types.FunctionType:
+        raise ValueError(_REFUSAL)
+    _require(worker.__globals__ is namespace and worker.__name__ == "migrate")
     return worker
 
 
-def admit():
+def admit() -> typing.NoReturn:
     """Repository builds have no public granting entrypoint."""
     raise RuntimeError("P5_ADMISSION_BLOCKED")
 
 
-def _run_admitted(grant, candidate, controller):
+def _run_admitted(
+    grant: object, candidate: tuple[bytes, bytes, dict[str, bytes], bytes],
+    controller: typing.Any,
+) -> str:
     try:
-        if not _active(grant, math.inf):
+        if type(grant) is not _VerifiedMigrationGrant or not _active(grant, math.inf):
             return "REFUSED"
         prepared = _prepare(grant, *candidate)
         bound_controller = controller.with_verified_worker(prepared)
@@ -202,7 +231,11 @@ def _run_admitted(grant, candidate, controller):
     return run_window_once(grant.attempt, bound_controller)
 
 
-def _work_once(grant, worker_raw, pins, snapshot, acl_sql, exact_sql, deadline, verify_acl):
+def _work_once(
+    grant: _VerifiedMigrationGrant, worker_raw: bytes, pins: dict[str, typing.Any],
+    snapshot: object, acl_sql: str, exact_sql: str, deadline: float,
+    verify_acl: typing.Callable[[int, str], bool],
+) -> str:
     """Call inside the isolated worker after verified OPEN, once per dispatch."""
     try:
         if not _active(grant, deadline) or any(key.startswith("PG") for key in os.environ):
@@ -212,11 +245,11 @@ def _work_once(grant, worker_raw, pins, snapshot, acl_sql, exact_sql, deadline, 
     except Exception:
         return "REFUSED"
     opened = False
-    secret = None
-    engine = None
+    secret: bytearray | None = None
+    engine: sqlalchemy.Engine | None = None
     dest = grant.destination
 
-    def connect():
+    def connect() -> psycopg.Connection[tuple[typing.Any, ...]]:
         nonlocal opened, secret
         _require(not opened and _active(grant, deadline))
         timeout = min(5, int(deadline - time.time()))
@@ -227,7 +260,8 @@ def _work_once(grant, worker_raw, pins, snapshot, acl_sql, exact_sql, deadline, 
             return psycopg.connect(
                 host=dest.address, hostaddr=dest.address, port=dest.port, dbname=dest.name,
                 user=_ROLE, password=secret.decode("ascii"), require_auth="scram-sha-256",
-                passfile="/dev/null", connect_timeout=timeout, sslmode="disable", gssencmode="disable",
+                passfile="/dev/null", connect_timeout=timeout, sslmode="disable",
+                gssencmode="disable",
                 target_session_attrs="read-write",
             )
         finally:
@@ -246,12 +280,14 @@ def _work_once(grant, worker_raw, pins, snapshot, acl_sql, exact_sql, deadline, 
         with engine.connect() as connection:
             _require(_active(grant, deadline))
             slot_end = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(deadline))
-            def check_commit(_connection):
+            def check_commit(_connection: sqlalchemy.Connection) -> None:
                 _require(_active(grant, deadline))
 
             sqlalchemy.event.listen(connection, "commit", check_commit)
             # The pinned worker owns Q0M and the single transaction.
-            result = worker(connection, pins, snapshot, acl_sql, exact_sql, dest.server_id, slot_end)
+            result = worker(
+                connection, pins, snapshot, acl_sql, exact_sql, dest.server_id, slot_end,
+            )
         if type(result) is dict and type(result.get("outcome")) is str:
             if result["outcome"] == "ROLLED_BACK":
                 return "ROLLED_BACK"

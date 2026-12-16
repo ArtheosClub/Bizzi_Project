@@ -54,7 +54,8 @@ def candidate(tmp_path, monkeypatch):
         authority=launcher._AUTHORITY, uid=os.geteuid(),
         attempt=SimpleNamespace(slot_start=now - 1, slot_end=now + 180, expiry=now + 170,
                                 still_authorized=lambda: True),
-        destination=launcher.DatabaseDestination(**destination), destination_pin=pin(raw(destination)),
+        destination=launcher.DatabaseDestination(**destination),
+        destination_pin=pin(raw(destination)),
         manifest_pin=pin(raw(manifest)), worker_pin=pin(stub.read_bytes()),
         custody_binding=SimpleNamespace(uid=os.geteuid()),
     )
@@ -75,7 +76,9 @@ def test_default_and_foreign_grant_refuse_before_io():
     assert not controller.mock_calls
 
 
-@pytest.mark.parametrize("change", ["operation", "role", "target", "number", "destination", "name", "extra", "mapping"])
+@pytest.mark.parametrize(
+    "change", ["operation", "role", "target", "number", "destination", "name", "extra", "mapping"],
+)
 def test_manifest_field_refusals_even_when_raw_hash_matches(candidate, change):
     data = candidate.manifest
     if change == "operation":
@@ -146,7 +149,8 @@ def test_worker_uses_one_scram_connection_for_q0m(candidate, monkeypatch):
     monkeypatch.setattr(launcher.sqlalchemy, "create_engine", create_engine)
     monkeypatch.setattr(launcher.sqlalchemy.event, "listen", Mock())
     snapshot = []
-    assert launcher._work_once(grant, worker, pins, snapshot, None, None, time.time()+30, None) == "COMMITTED_VERIFIED"
+    result = launcher._work_once(grant, worker, pins, snapshot, None, None, time.time()+30, None)
+    assert result == "COMMITTED_VERIFIED"
     assert snapshot == [connection]
     connection.exec_driver_sql.assert_called_once_with("SELECT synthetic_q0m")
     driver.assert_called_once()
@@ -171,7 +175,8 @@ def test_worker_refuses_drift_before_custody(candidate, monkeypatch, drift):
     grant = launcher._VerifiedMigrationGrant(**candidate.fields)
     read = Mock()
     monkeypatch.setattr(launcher, "read_migrator_secret", read)
-    assert launcher._work_once(grant, worker, pins, [], None, None, time.time()+30, None) == "REFUSED"
+    outcome = launcher._work_once(grant, worker, pins, [], None, None, time.time()+30, None)
+    assert outcome == "REFUSED"
     read.assert_not_called()
 
 
@@ -195,6 +200,7 @@ def test_driver_error_is_reduced_to_fixed_outcome(candidate, monkeypatch, caplog
     monkeypatch.setattr(launcher, "read_migrator_secret", lambda *_: secret)
     monkeypatch.setattr(launcher.psycopg, "connect", driver_error)
     monkeypatch.setattr(launcher.sqlalchemy, "create_engine", create_engine)
-    assert launcher._work_once(grant, worker, pins, [], None, None, time.time()+30, None) == "UNKNOWN"
+    outcome = launcher._work_once(grant, worker, pins, [], None, None, time.time()+30, None)
+    assert outcome == "UNKNOWN"
     assert marker not in caplog.text
     assert not any(secret)

@@ -1,7 +1,10 @@
 """One owner-controlled migration window. The controller is supplied by P5."""
 
+from __future__ import annotations
+
 import os
 import time
+import typing
 
 _ROLE = "bizzi_v1_migrate"
 _MAX_LOGIN_SECONDS = 600
@@ -11,12 +14,38 @@ _FAST_STOP_SECONDS = 15
 _OUTCOMES = {"COMMITTED_VERIFIED", "ROLLED_BACK", "UNKNOWN"}
 
 
-def _claim(path):
+class _Attempt(typing.Protocol):
+    slot_start: float
+    slot_end: float
+    expiry: float
+    cleanup_seconds: float
+    output_path: str | os.PathLike[str]
+
+    def still_authorized(self) -> bool: ...
+
+
+class _DispatchResult(typing.Protocol):
+    terminal: bool
+    connection_closed: bool
+    outcome: str
+
+
+class _Controller(typing.Protocol):
+    def preflight(self, role: str, deadline: float) -> bool: ...
+    def open(self, role: str, expiry: float, deadline: float) -> bool: ...
+    def verify_open(self, role: str, expiry: float, deadline: float) -> bool: ...
+    def dispatch(self, deadline: float) -> _DispatchResult: ...
+    def close(self, role: str, deadline: float) -> None: ...
+    def verify_closed(self, role: str, deadline: float) -> bool: ...
+    def fast_stop(self, deadline: float) -> None: ...
+
+
+def _claim(path: str | os.PathLike[str]) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o600)
     os.close(fd)
 
 
-def run_window_once(attempt, controller):
+def run_window_once(attempt: _Attempt, controller: _Controller) -> str:
     """Controller operations are bounded by absolute UTC deadlines.
 
     A dispatch return is evidence only when the child is terminal and its
@@ -55,7 +84,8 @@ def run_window_once(attempt, controller):
                         dispatched = True
                         result = controller.dispatch(dispatch_until)
                         terminal = result.terminal is True and result.connection_closed is True
-                        if terminal and result.outcome in _OUTCOMES and time.time() < dispatch_until:
+                        in_time = time.time() < dispatch_until
+                        if terminal and result.outcome in _OUTCOMES and in_time:
                             outcome = result.outcome
     except BaseException:
         pass
@@ -65,7 +95,8 @@ def run_window_once(attempt, controller):
         except BaseException:
             pass
         try:
-            catalogue_closed = controller.verify_closed(_ROLE, close_until) is True and time.time() < close_until
+            closed = controller.verify_closed(_ROLE, close_until)
+            catalogue_closed = closed is True and time.time() < close_until
         except BaseException:
             pass
         if not catalogue_closed or dispatched and not terminal:

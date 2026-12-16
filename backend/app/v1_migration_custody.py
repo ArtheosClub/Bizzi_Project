@@ -2,26 +2,36 @@
 
 import os
 import stat
+import typing
 
 _REFUSAL = "MIGRATION_CUSTODY_REFUSED"
 _BYTES = 65
 _HEX = b"0123456789abcdef"
+_Identity = tuple[int, int, int, int, int]
+_VerifyACL = typing.Callable[[int, str], bool]
 
 
-def _identity(info):
+class _CustodyBinding(typing.Protocol):
+    path: str
+    uid: int
+    chain: tuple[_Identity, ...]
+    acl_pins: tuple[str, ...]
+
+
+def _identity(info: os.stat_result) -> _Identity:
     return info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode
 
 
-def _version(info):
+def _version(info: os.stat_result) -> tuple[_Identity, int, int, int, int]:
     return _identity(info), info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def _require(condition):
+def _require(condition: object) -> None:
     if not condition:
         raise ValueError(_REFUSAL)
 
 
-def _checkout(binding, verify_acl):
+def _checkout(binding: _CustodyBinding, verify_acl: _VerifyACL) -> bytearray:
     path = binding.path
     uid = binding.uid
     _require(type(path) is str and path.startswith("/") and "\0" not in path)
@@ -32,7 +42,8 @@ def _checkout(binding, verify_acl):
 
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
     file_flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK
-    opened = []
+    opened: list[int] = []
+    entry: os.stat_result | None = None
     secret = bytearray()
     try:
         opened.append(os.open("/", directory_flags))
@@ -41,9 +52,10 @@ def _checkout(binding, verify_acl):
             if is_leaf:
                 entry = os.stat(name, dir_fd=opened[-1], follow_symlinks=False)
                 _require(stat.S_ISREG(entry.st_mode))
-            opened.append(os.open(name, file_flags if is_leaf else directory_flags, dir_fd=opened[-1]))
+            flags = file_flags if is_leaf else directory_flags
+            opened.append(os.open(name, flags, dir_fd=opened[-1]))
         observed = [os.fstat(fd) for fd in opened]
-        _require(_identity(entry) == _identity(observed[-1]))
+        _require(entry is not None and _identity(entry) == _identity(observed[-1]))
         for index, info in enumerate(observed):
             mode = stat.S_IMODE(info.st_mode)
             if index == len(opened) - 1:
@@ -52,7 +64,8 @@ def _checkout(binding, verify_acl):
             elif index == len(opened) - 2:
                 _require(stat.S_ISDIR(info.st_mode) and info.st_uid == uid and mode == 0o700)
             else:
-                _require(stat.S_ISDIR(info.st_mode) and info.st_uid in {0, uid} and not mode & 0o022)
+                trusted = info.st_uid in {0, uid} and not mode & 0o022
+                _require(stat.S_ISDIR(info.st_mode) and trusted)
             _require(_identity(info) == binding.chain[index])
             # This platform verifier attests the effective ACL of the open FD.
             # Missing/unsupported evidence must never be treated as an empty ACL.
@@ -79,7 +92,7 @@ def _checkout(binding, verify_acl):
         _require(not failed)
 
 
-def read_migrator_secret(binding, verify_acl):
+def read_migrator_secret(binding: _CustodyBinding, verify_acl: _VerifyACL) -> bytearray:
     """Used only by the admitted worker, never by the owner/DBA process."""
     try:
         return _checkout(binding, verify_acl)
