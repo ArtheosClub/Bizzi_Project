@@ -1,0 +1,274 @@
+"""Owner-only migration admission and the single checked SCRAM checkout."""
+
+import ast
+import hashlib
+import json
+import logging
+import math
+import os
+import re
+import time
+import types
+
+import psycopg
+import sqlalchemy
+
+from app.v1_product_policy import DatabaseDestination
+from app.v1_migration_custody import read_migrator_secret
+from app.v1_migration_window import run_window_once
+
+_ROLE = "bizzi_v1_migrate"
+_TARGET = "wp23_02"
+_R15 = "c4b166769b9b038f8612a9521c88673f44cc38508fff6e34e76d97b16b43db74"
+_REVISION_PINS = "e173769e3c33608fbf1d33713e46a2f713296cd3aae942605685d5bb2cbce21f"
+_SOURCE = "4fd90a5f771d937734eb8651624f67d1804e5988"
+_TREE = "e91a6907714cb426d530ab77cd50e1849d04e8a5"
+_MAX_JSON = 65_536
+_SHA = re.compile(r"[0-9a-f]{64}")
+_NAME = re.compile(r"[a-z0-9_]+[.]py")
+_REVISION = re.compile(r"[a-z0-9_]+")
+_REFUSAL = "P5_ADMISSION_BLOCKED"
+_AUTHORITY = object()
+_DESTINATION_FIELDS = ("driver", "address", "port", "name", "server_id", "volume_id")
+_FIXED_FIELDS = {
+    "schema_version": 1, "operation": "migrate", "role": _ROLE, "schema": "public",
+    "source_commit": _SOURCE, "source_tree": _TREE, "target_revision": _TARGET,
+    "r15_sha256": _R15, "revision_pins_sha256": _REVISION_PINS,
+}
+
+
+def _require(condition):
+    if not condition:
+        raise ValueError(_REFUSAL)
+
+
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        _require(key not in result)
+        result[key] = value
+    return result
+
+
+def _forbid_constant(_value):
+    raise ValueError(_REFUSAL)
+
+
+def _exact(value, expected):
+    return type(value) is type(expected) and value == expected
+
+
+def _bytes_pin(raw, expected):
+    _require(type(raw) is bytes and type(expected) is str and _SHA.fullmatch(expected))
+    _require(hashlib.sha256(raw).hexdigest() == expected)
+
+
+def _json_pin(raw, expected):
+    _require(type(raw) is bytes and 0 < len(raw) <= _MAX_JSON)
+    _bytes_pin(raw, expected)
+    return json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_pairs,
+                      parse_constant=_forbid_constant)
+
+
+def _destination(datum, expected, pin):
+    _require(type(expected) is DatabaseDestination and type(datum) is dict)
+    canonical = {key: getattr(expected, key) for key in _DESTINATION_FIELDS}
+    for key, value in canonical.items():
+        wanted = int if key == "port" else str
+        _require(type(value) is wanted)
+        if wanted is str:
+            _require(0 < len(value) <= 512 and value.isascii() and value.isprintable())
+    _require(expected.driver == "postgresql+psycopg" and expected.address == "127.0.0.1")
+    _require(expected.name == "bizzi_v1" and expected.port == 5436)
+    _require(re.fullmatch(r"[0-9]{1,20}", expected.server_id) is not None)
+    _require(set(datum) == set(canonical))
+    _require(all(_exact(datum[key], value) for key, value in canonical.items()))
+    _bytes_pin(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode(), pin)
+
+
+def _migration_metadata(source):
+    names = {"revision", "down_revision", "branch_labels", "depends_on"}
+    values = {}
+    for statement in ast.parse(source).body:
+        if isinstance(statement, ast.AnnAssign):
+            targets = (statement.target,)
+        elif isinstance(statement, ast.Assign):
+            targets = statement.targets
+        else:
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name) and target.id in names:
+                _require(target.id not in values)
+                values[target.id] = ast.literal_eval(statement.value)
+    _require(set(values) == names)
+    return values
+
+
+def _revision_graph(raw, expected_pins, manifest, sources):
+    pins = _json_pin(raw, expected_pins)
+    _require(type(pins) is dict and pins["head"] == _SOURCE and pins["tree"] == _TREE and pins["r15"] == _R15)
+    revisions, files = pins["revisions"], pins["files"]
+    _require(type(revisions) is list and type(files) is dict and len(revisions) == len(files) == 22)
+    _require(type(manifest) is list and len(manifest) == 22 and type(sources) is dict)
+    _require(set(sources) == set(files))
+    observed_ids, observed_files = set(), set()
+    previous = None
+    for entry, revision in zip(manifest, revisions, strict=True):
+        _require(type(revision) is str and _REVISION.fullmatch(revision) and revision not in observed_ids)
+        _require(type(entry) is dict and set(entry) == {"revision", "filename", "sha256"})
+        name = entry["filename"]
+        _require(_exact(entry["revision"], revision))
+        _require(type(name) is str and _NAME.fullmatch(name) and name not in observed_files)
+        _require(name in files and _exact(entry["sha256"], files[name]))
+        _bytes_pin(sources[name], files[name])
+        _require(_migration_metadata(sources[name]) == {
+            "revision": revision, "down_revision": previous,
+            "branch_labels": None, "depends_on": None,
+        })
+        previous = revision
+        observed_ids.add(revision)
+        observed_files.add(name)
+    _require(revisions[-1] == _TARGET)
+    return pins
+
+
+class _VerifiedMigrationGrant:
+    """Process-local capability created only after the external P5 verification."""
+
+    __slots__ = ("_authority", "uid", "attempt", "destination", "destination_pin",
+                 "manifest_pin", "worker_pin", "custody_binding")
+
+    def __init__(self, *, authority, uid, attempt, destination, destination_pin,
+                 manifest_pin, worker_pin, custody_binding):
+        _require(authority is _AUTHORITY)
+        for key, value in (
+            ("_authority", authority), ("uid", uid), ("attempt", attempt),
+            ("destination", destination), ("destination_pin", destination_pin),
+            ("manifest_pin", manifest_pin), ("worker_pin", worker_pin),
+            ("custody_binding", custody_binding),
+        ):
+            object.__setattr__(self, key, value)
+
+    def __setattr__(self, _name, _value):
+        raise AttributeError(_REFUSAL)
+
+    def __delattr__(self, _name):
+        raise AttributeError(_REFUSAL)
+
+
+def _active(grant, deadline):
+    if type(grant) is not _VerifiedMigrationGrant or grant._authority is not _AUTHORITY:
+        return False
+    now = time.time()
+    return (
+        type(grant.uid) is int and grant.uid > 0 and grant.uid == os.geteuid()
+        and grant.custody_binding.uid == grant.uid
+        and grant.attempt.slot_start <= now < min(grant.attempt.slot_end, grant.attempt.expiry, deadline)
+        and grant.attempt.still_authorized() is True
+    )
+
+
+def _prepare(grant, manifest_raw, revision_pins_raw, sources, worker_raw):
+    manifest = _json_pin(manifest_raw, grant.manifest_pin)
+    _require(type(manifest) is dict and set(manifest) == {*_FIXED_FIELDS, "destination", "revisions"})
+    _require(all(_exact(manifest[key], value) for key, value in _FIXED_FIELDS.items()))
+    _destination(manifest["destination"], grant.destination, grant.destination_pin)
+    pins = _revision_graph(revision_pins_raw, _REVISION_PINS, manifest["revisions"], sources)
+    _bytes_pin(worker_raw, grant.worker_pin)
+    return worker_raw, pins
+
+
+def _load_worker(worker_raw):
+    namespace = {"__name__": "_p5_pinned_worker"}
+    exec(compile(worker_raw, "<p5-pinned-worker>", "exec", dont_inherit=True), namespace)
+    worker = namespace.get("migrate")
+    _require(type(worker) is types.FunctionType and worker.__globals__ is namespace and worker.__name__ == "migrate")
+    return worker
+
+
+def admit():
+    """Repository builds have no public granting entrypoint."""
+    raise RuntimeError("P5_ADMISSION_BLOCKED")
+
+
+def _run_admitted(grant, candidate, controller):
+    try:
+        if not _active(grant, math.inf):
+            return "REFUSED"
+        prepared = _prepare(grant, *candidate)
+        bound_controller = controller.with_verified_worker(prepared)
+    except Exception:
+        return "REFUSED"
+    return run_window_once(grant.attempt, bound_controller)
+
+
+def _work_once(grant, worker_raw, pins, snapshot, acl_sql, exact_sql, deadline, verify_acl):
+    """Call inside the isolated worker after verified OPEN, once per dispatch."""
+    try:
+        if not _active(grant, deadline) or any(key.startswith("PG") for key in os.environ):
+            return "REFUSED"
+        _bytes_pin(worker_raw, grant.worker_pin)
+        worker = _load_worker(worker_raw)
+    except Exception:
+        return "REFUSED"
+    opened = False
+    secret = None
+    engine = None
+    dest = grant.destination
+
+    def connect():
+        nonlocal opened, secret
+        _require(not opened and _active(grant, deadline))
+        timeout = min(5, int(deadline - time.time()))
+        _require(timeout >= 2)
+        opened = True
+        secret = read_migrator_secret(grant.custody_binding, verify_acl)
+        try:
+            return psycopg.connect(
+                host=dest.address, hostaddr=dest.address, port=dest.port, dbname=dest.name,
+                user=_ROLE, password=secret.decode("ascii"), require_auth="scram-sha-256",
+                passfile="/dev/null", connect_timeout=timeout, sslmode="disable", gssencmode="disable",
+                target_session_attrs="read-write",
+            )
+        finally:
+            secret[:] = b"\0" * len(secret)
+            secret = None
+
+    # This isolated child returns fixed outcomes only. Driver DEBUG logging
+    # can otherwise include a server's raw diagnostic before connect returns.
+    previous_log_threshold = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
+    try:
+        engine = sqlalchemy.create_engine(
+            "postgresql+psycopg://", creator=connect, poolclass=sqlalchemy.pool.NullPool,
+            hide_parameters=True, echo=False,
+        )
+        with engine.connect() as connection:
+            _require(_active(grant, deadline))
+            slot_end = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(deadline))
+            def check_commit(_connection):
+                _require(_active(grant, deadline))
+
+            sqlalchemy.event.listen(connection, "commit", check_commit)
+            # The pinned worker owns Q0M and the single transaction.
+            result = worker(connection, pins, snapshot, acl_sql, exact_sql, dest.server_id, slot_end)
+        if type(result) is dict and type(result.get("outcome")) is str:
+            if result["outcome"] == "ROLLED_BACK":
+                return "ROLLED_BACK"
+            if (
+                result["outcome"] == "COMMITTED_VERIFIED"
+                and _exact(result.get("revision_count"), 22)
+                and result.get("r15_match") == result.get("acl_verified") == "YES"
+            ):
+                return "COMMITTED_VERIFIED"
+    except Exception:
+        return "UNKNOWN"
+    finally:
+        try:
+            if engine is not None:
+                engine.dispose()
+        except Exception:
+            return "UNKNOWN"
+        finally:
+            logging.disable(previous_log_threshold)
+    return "UNKNOWN"

@@ -15,6 +15,7 @@ APP = Path(__file__).resolve().parents[1] / "app"
 MATRIX = {
     "app.v1_product_policy": {
         "app.v1_launcher", "app.v1_product_connection", "app.v1_migration_operator",
+        "app.v1_migration_launcher",
     },
     "app.v1_product_custody": {"app.v1_launcher"},
     "app.v1_product_connection": {
@@ -24,6 +25,9 @@ MATRIX = {
     "app.v1_task_list_adapter": {"app.v1_launcher"},
     "app.v1_launcher": set(),
     "app.v1_migration_operator": set(),
+    "app.v1_migration_launcher": set(),
+    "app.v1_migration_custody": {"app.v1_migration_launcher"},
+    "app.v1_migration_window": {"app.v1_migration_launcher"},
     "app.v1_bootstrap_adapter": set(),
     "app.v1_recovery_adapter": set(),
     "app.services.openai_request": {"app.services.openai_adapter"},
@@ -336,6 +340,7 @@ def test_v1_product_policy_parser_boundary():
     }
     assert MATRIX["app.v1_product_policy"] == {
         "app.v1_launcher", "app.v1_product_connection", "app.v1_migration_operator",
+        "app.v1_migration_launcher",
     }
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -1198,3 +1203,52 @@ def test_dispatch_member_and_import_boundaries():
     assert MATRIX["app.repositories.runtime_conclusion_repository"] == {
         "app.services.runtime_execution_service", dispatch,
     }
+
+
+def test_v1_migration_launcher_boundary():
+    tree = ast.parse((APP / "v1_migration_launcher.py").read_text())
+    assert MATRIX["app.v1_migration_launcher"] == set()
+    named = {node.module: {alias.name for alias in node.names}
+             for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    assert named == {
+        "app.v1_product_policy": {"DatabaseDestination"},
+        "app.v1_migration_custody": {"read_migrator_secret"},
+        "app.v1_migration_window": {"run_window_once"},
+    }
+    assert {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+            for alias in node.names} == {
+        "ast", "hashlib", "json", "logging", "math", "os", "re", "time", "types", "psycopg", "sqlalchemy",
+    }
+    public = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)
+              and not node.name.startswith("_")}
+    assert set(public) == {"admit"}
+    refusal = ast.parse('raise RuntimeError("P5_ADMISSION_BLOCKED")').body[0]
+    assert [ast.dump(node) for node in public["admit"].body[1:]] == [ast.dump(refusal)]
+    assert not any(isinstance(node, ast.Attribute) and node.attr in {"getenv", "argv"}
+                   for node in ast.walk(tree))
+
+
+def test_v1_migration_custody_boundary():
+    tree = ast.parse((APP / "v1_migration_custody.py").read_text())
+    assert MATRIX["app.v1_migration_custody"] == {"app.v1_migration_launcher"}
+    assert not any(isinstance(node, ast.ImportFrom) for node in ast.walk(tree))
+    assert {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+            for alias in node.names} == {"os", "stat"}
+    assert {node.name for node in tree.body if isinstance(node, ast.FunctionDef)
+            and not node.name.startswith("_")} == {"read_migrator_secret"}
+    paths = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
+             and isinstance(node.value, str) and node.value.startswith("/")}
+    assert paths == {"/"}
+
+
+def test_v1_migration_window_boundary():
+    tree = ast.parse((APP / "v1_migration_window.py").read_text(), feature_version=(3, 9))
+    assert MATRIX["app.v1_migration_window"] == {"app.v1_migration_launcher"}
+    assert not any(isinstance(node, ast.ImportFrom) for node in ast.walk(tree))
+    assert {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+            for alias in node.names} == {"os", "time"}
+    assert {node.name for node in tree.body if isinstance(node, ast.FunctionDef)
+            and not node.name.startswith("_")} == {"run_window_once"}
+    assert not any(isinstance(node, ast.Constant) and isinstance(node.value, str)
+                   and ("GRANT " in node.value or "ALTER ROLE " in node.value)
+                   for node in ast.walk(tree))
