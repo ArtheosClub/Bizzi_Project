@@ -15,7 +15,7 @@ import psycopg
 import sqlalchemy
 
 from app.v1_migration_custody import read_migrator_secret
-from app.v1_migration_window import run_window_once
+from app.v1_migration_window import _WindowOutcome, _WorkerOutcome, run_window_once
 from app.v1_product_policy import DatabaseDestination
 
 _ROLE = "bizzi_v1_migrate"
@@ -29,6 +29,18 @@ _SHA = re.compile(r"[0-9a-f]{64}")
 _NAME = re.compile(r"[a-z0-9_]+[.]py")
 _REVISION = re.compile(r"[a-z0-9_]+")
 _REFUSAL = "P5_ADMISSION_BLOCKED"
+_PROFILES = {
+    "DB_A": ("bizzi_v1", 5436, _ROLE),
+    "NATIVE_REHEARSAL": ("bizzi_test", 5437, "bizzi_test_migrate"),
+}
+_COUNTS = {
+    "migration_routines": 0,
+    "migration_ordinary_types": 0,
+    "migration_arrays": 0,
+    "migration_table_rowtypes": 28,
+    "migration_rowtype_arrays": 28,
+    "migration_multiranges": 0,
+}
 _AUTHORITY = object()
 _DESTINATION_FIELDS = ("driver", "address", "port", "name", "server_id", "volume_id")
 _FIXED_FIELDS = {
@@ -71,7 +83,9 @@ def _json_pin(raw: bytes, expected: str) -> typing.Any:
                       parse_constant=_forbid_constant)
 
 
-def _destination(datum: typing.Any, expected: DatabaseDestination, pin: str) -> None:
+def _destination(
+    datum: typing.Any, expected: DatabaseDestination, pin: str, profile: str,
+) -> None:
     _require(type(expected) is DatabaseDestination and type(datum) is dict)
     canonical = {key: getattr(expected, key) for key in _DESTINATION_FIELDS}
     for key, value in canonical.items():
@@ -80,7 +94,7 @@ def _destination(datum: typing.Any, expected: DatabaseDestination, pin: str) -> 
         if wanted is str:
             _require(0 < len(value) <= 512 and value.isascii() and value.isprintable())
     _require(expected.driver == "postgresql+psycopg" and expected.address == "127.0.0.1")
-    _require(expected.name == "bizzi_v1" and expected.port == 5436)
+    _require((expected.name, expected.port) == _PROFILES[profile][:2])
     _require(re.fullmatch(r"[0-9]{1,20}", expected.server_id) is not None)
     _require(set(datum) == set(canonical))
     _require(all(_exact(datum[key], value) for key, value in canonical.items()))
@@ -143,7 +157,7 @@ class _VerifiedMigrationGrant:
     """Process-local capability created only after the external P5 verification."""
 
     __slots__ = ("_authority", "uid", "attempt", "destination", "destination_pin",
-                 "manifest_pin", "worker_pin", "custody_binding")
+                 "manifest_pin", "worker_pin", "custody_binding", "profile")
 
     _authority: object
     uid: int
@@ -153,18 +167,26 @@ class _VerifiedMigrationGrant:
     manifest_pin: str
     worker_pin: str
     custody_binding: typing.Any
+    profile: str
 
     def __init__(
         self, *, authority: object, uid: int, attempt: typing.Any,
         destination: DatabaseDestination, destination_pin: str, manifest_pin: str,
-        worker_pin: str, custody_binding: typing.Any,
+        worker_pin: str, custody_binding: typing.Any, profile: str,
     ) -> None:
-        _require(authority is _AUTHORITY)
+        _require(authority is _AUTHORITY and type(profile) is str and profile in _PROFILES)
+        database, port, role = _PROFILES[profile]
+        _require(type(destination) is DatabaseDestination and
+                 (destination.name, destination.port, attempt.role) == (database, port, role)
+                 and destination.address == "127.0.0.1"
+                 and destination.driver == "postgresql+psycopg")
+        _require(re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", attempt.attempt_id) is not None)
+        _require(type(uid) is int and uid > 0)
         for key, value in (
             ("_authority", authority), ("uid", uid), ("attempt", attempt),
             ("destination", destination), ("destination_pin", destination_pin),
             ("manifest_pin", manifest_pin), ("worker_pin", worker_pin),
-            ("custody_binding", custody_binding),
+            ("custody_binding", custody_binding), ("profile", profile),
         ):
             object.__setattr__(self, key, value)
 
@@ -182,8 +204,10 @@ def _active(grant: object, deadline: float) -> bool:
     return (
         type(grant.uid) is int and grant.uid > 0 and grant.uid == os.geteuid()
         and grant.custody_binding.uid == grant.uid
+        and grant.attempt.role == _PROFILES[grant.profile][2]
         and grant.attempt.slot_start <= now
-        and now < min(grant.attempt.slot_end, grant.attempt.expiry, deadline)
+        and time.monotonic() < deadline
+        and now < min(grant.attempt.slot_end, grant.attempt.expiry, grant.attempt.t0 + 225)
         and grant.attempt.still_authorized() is True
     )
 
@@ -195,8 +219,9 @@ def _prepare(
     manifest = _json_pin(manifest_raw, grant.manifest_pin)
     _require(type(manifest) is dict)
     _require(set(manifest) == {*_FIXED_FIELDS, "destination", "revisions"})
-    _require(all(_exact(manifest[key], value) for key, value in _FIXED_FIELDS.items()))
-    _destination(manifest["destination"], grant.destination, grant.destination_pin)
+    fields = {**_FIXED_FIELDS, "role": _PROFILES[grant.profile][2]}
+    _require(all(_exact(manifest[key], value) for key, value in fields.items()))
+    _destination(manifest["destination"], grant.destination, grant.destination_pin, grant.profile)
     pins = _revision_graph(revision_pins_raw, _REVISION_PINS, manifest["revisions"], sources)
     _bytes_pin(worker_raw, grant.worker_pin)
     return worker_raw, pins
@@ -220,14 +245,15 @@ def admit() -> typing.NoReturn:
 def _run_admitted(
     grant: object, candidate: tuple[bytes, bytes, dict[str, bytes], bytes],
     controller: typing.Any,
-) -> str:
+) -> _WindowOutcome:
+    refused = _WindowOutcome("REFUSED", "")
     try:
         if type(grant) is not _VerifiedMigrationGrant or not _active(grant, math.inf):
-            return "REFUSED"
+            return refused
         prepared = _prepare(grant, *candidate)
         bound_controller = controller.with_verified_worker(prepared)
     except Exception:
-        return "REFUSED"
+        return refused
     return run_window_once(grant.attempt, bound_controller)
 
 
@@ -235,16 +261,20 @@ def _work_once(
     grant: _VerifiedMigrationGrant, worker_raw: bytes, pins: dict[str, typing.Any],
     snapshot: object, acl_sql: str, exact_sql: str, deadline: float,
     verify_acl: typing.Callable[[int, str], bool],
-) -> str:
+) -> _WorkerOutcome:
     """Call inside the isolated worker after verified OPEN, once per dispatch."""
+    attempt_id = grant.attempt.attempt_id
+    unknown = _WorkerOutcome("UNKNOWN", attempt_id)
+    refused = _WorkerOutcome("REFUSED", attempt_id)
     try:
         if not _active(grant, deadline) or any(key.startswith("PG") for key in os.environ):
-            return "REFUSED"
+            return refused
         _bytes_pin(worker_raw, grant.worker_pin)
         worker = _load_worker(worker_raw)
     except Exception:
-        return "REFUSED"
+        return refused
     opened = False
+    commit_requested = False
     secret: bytearray | None = None
     engine: sqlalchemy.Engine | None = None
     dest = grant.destination
@@ -252,14 +282,15 @@ def _work_once(
     def connect() -> psycopg.Connection[tuple[typing.Any, ...]]:
         nonlocal opened, secret
         _require(not opened and _active(grant, deadline))
-        timeout = min(5, int(deadline - time.time()))
+        timeout = min(5, int(deadline - time.monotonic()))
         _require(timeout >= 2)
         opened = True
         secret = read_migrator_secret(grant.custody_binding, verify_acl)
         try:
             return psycopg.connect(
                 host=dest.address, hostaddr=dest.address, port=dest.port, dbname=dest.name,
-                user=_ROLE, password=secret.decode("ascii"), require_auth="scram-sha-256",
+                user=_PROFILES[grant.profile][2], password=secret.decode("ascii"),
+                require_auth="scram-sha-256",
                 passfile="/dev/null", connect_timeout=timeout, sslmode="disable",
                 gssencmode="disable",
                 target_session_attrs="read-write",
@@ -279,32 +310,41 @@ def _work_once(
         )
         with engine.connect() as connection:
             _require(_active(grant, deadline))
-            slot_end = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(deadline))
+            slot_end = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(grant.attempt.t0 + 225))
+
             def check_commit(_connection: sqlalchemy.Connection) -> None:
-                _require(_active(grant, deadline))
+                nonlocal commit_requested
+                _require(not commit_requested and _active(grant, deadline))
+                commit_requested = True
 
             sqlalchemy.event.listen(connection, "commit", check_commit)
             # The pinned worker owns Q0M and the single transaction.
             result = worker(
                 connection, pins, snapshot, acl_sql, exact_sql, dest.server_id, slot_end,
+                database=dest.name, role=_PROFILES[grant.profile][2], port=dest.port,
             )
-        if type(result) is dict and type(result.get("outcome")) is str:
-            if result["outcome"] == "ROLLED_BACK":
-                return "ROLLED_BACK"
+        if type(result) is dict:
+            if result == {"outcome": "ROLLED_BACK"} and not commit_requested:
+                return _WorkerOutcome("ROLLED_BACK", attempt_id)
+            expected = {"outcome", "revision_count", "r15_match", "acl_verified", *_COUNTS}
             if (
-                result["outcome"] == "COMMITTED_VERIFIED"
-                and _exact(result.get("revision_count"), 22)
-                and result.get("r15_match") == result.get("acl_verified") == "YES"
+                commit_requested and set(result) == expected
+                and result["outcome"] == "COMMITTED_VERIFIED"
+                and _exact(result["revision_count"], 22)
+                and result["r15_match"] == result["acl_verified"] == "YES"
+                and all(_exact(result[key], value) for key, value in _COUNTS.items())
+                and _active(grant, deadline)
             ):
-                return "COMMITTED_VERIFIED"
+                counts = tuple((key, result[key]) for key in _COUNTS)
+                return _WorkerOutcome("COMMITTED_VERIFIED", attempt_id, 22, True, True, counts)
     except Exception:
-        return "UNKNOWN"
+        return unknown
     finally:
         try:
             if engine is not None:
                 engine.dispose()
         except Exception:
-            return "UNKNOWN"
+            return unknown
         finally:
             logging.disable(previous_log_threshold)
-    return "UNKNOWN"
+    return unknown
