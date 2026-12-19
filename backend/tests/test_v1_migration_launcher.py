@@ -41,19 +41,22 @@ def candidate(tmp_path, monkeypatch):
     monkeypatch.setitem(launcher._FIXED_FIELDS, "revision_pins_sha256", pin(pins))
     stub = tmp_path / "synthetic_pinned_worker.py"
     stub.write_text(
-        "def migrate(connection, pins, snapshot, acl_sql, exact_sql, cluster, end):\n"
+        "def migrate(connection, pins, snapshot, acl_sql, exact_sql, cluster, end, **venue):\n"
         "    assert connection.exec_driver_sql('SELECT synthetic_q0m').scalar_one() == cluster\n"
         "    snapshot.append(connection)\n"
+        "    connection.commit()\n"
         "    return {'outcome': 'COMMITTED_VERIFIED', 'revision_count': 22,\n"
-        "            'r15_match': 'YES', 'acl_verified': 'YES'}\n"
+        "            'r15_match': 'YES', 'acl_verified': 'YES', **"+repr(launcher._COUNTS)+"}\n"
     )
     manifest = {**launcher._FIXED_FIELDS, "revision_pins_sha256": pin(pins),
                 "destination": destination, "revisions": entries}
     now = time.time()
     fields = dict(
         authority=launcher._AUTHORITY, uid=os.geteuid(),
-        attempt=SimpleNamespace(slot_start=now - 1, slot_end=now + 180, expiry=now + 170,
+        attempt=SimpleNamespace(slot_start=now - 1, slot_end=now + 300, expiry=now + 240,
+                                role="bizzi_v1_migrate", attempt_id="unit-1", t0=now,
                                 still_authorized=lambda: True),
+        profile="DB_A",
         destination=launcher.DatabaseDestination(**destination),
         destination_pin=pin(raw(destination)),
         manifest_pin=pin(raw(manifest)), worker_pin=pin(stub.read_bytes()),
@@ -72,7 +75,7 @@ def test_default_and_foreign_grant_refuse_before_io():
     controller = Mock()
     with pytest.raises(RuntimeError, match="^P5_ADMISSION_BLOCKED$"):
         launcher.admit()
-    assert launcher._run_admitted(object(), None, controller) == "REFUSED"
+    assert launcher._run_admitted(object(), None, controller).status == "REFUSED"
     assert not controller.mock_calls
 
 
@@ -125,7 +128,20 @@ def test_pinned_worker_entrypoint_is_exact(candidate):
         launcher._load_worker(worker)
 
 
-def test_worker_uses_one_scram_connection_for_q0m(candidate, monkeypatch):
+@pytest.mark.parametrize("fault", ["none", "commit-error", "bad-count", "extra-key", "no-commit"])
+def test_worker_uses_one_scram_connection_for_q0m(candidate, monkeypatch, fault):
+    if fault in {"bad-count", "extra-key", "no-commit"}:
+        text = candidate.stub.read_text()
+        if fault == "bad-count":
+            text = text.replace("'migration_routines': 0", "'migration_routines': False")
+        if fault == "extra-key":
+            text = text.replace(
+                "'migration_routines': 0", "'unexpected': 0, 'migration_routines': 0"
+            )
+        if fault == "no-commit":
+            text = text.replace("    connection.commit()\n", "")
+        candidate.stub.write_text(text)
+        candidate.fields["worker_pin"] = pin(candidate.stub.read_bytes())
     worker, pins = prepare(candidate)
     grant = launcher._VerifiedMigrationGrant(**candidate.fields)
     for name in tuple(os.environ):
@@ -147,10 +163,25 @@ def test_worker_uses_one_scram_connection_for_q0m(candidate, monkeypatch):
     monkeypatch.setattr(launcher, "read_migrator_secret", read)
     monkeypatch.setattr(launcher.psycopg, "connect", driver)
     monkeypatch.setattr(launcher.sqlalchemy, "create_engine", create_engine)
-    monkeypatch.setattr(launcher.sqlalchemy.event, "listen", Mock())
+    def listen(target, event, callback):
+        assert event == "commit"
+        def commit():
+            callback(target)
+            if fault == "commit-error":
+                raise TimeoutError()
+        target.commit.side_effect = commit
+    monkeypatch.setattr(launcher.sqlalchemy.event, "listen", listen)
     snapshot = []
-    result = launcher._work_once(grant, worker, pins, snapshot, None, None, time.time()+30, None)
-    assert result == "COMMITTED_VERIFIED"
+    result = launcher._work_once(
+        grant, worker, pins, snapshot, None, None, time.monotonic() + 30, None
+    )
+    assert result.attempt_id == "unit-1"
+    if fault == "none":
+        assert result.status == "COMMITTED_VERIFIED"
+        assert dict(result.counts) == launcher._COUNTS
+    else:
+        assert result.status == "UNKNOWN"
+        assert result.counts == ()
     assert snapshot == [connection]
     connection.exec_driver_sql.assert_called_once_with("SELECT synthetic_q0m")
     driver.assert_called_once()
@@ -175,8 +206,8 @@ def test_worker_refuses_drift_before_custody(candidate, monkeypatch, drift):
     grant = launcher._VerifiedMigrationGrant(**candidate.fields)
     read = Mock()
     monkeypatch.setattr(launcher, "read_migrator_secret", read)
-    outcome = launcher._work_once(grant, worker, pins, [], None, None, time.time()+30, None)
-    assert outcome == "REFUSED"
+    outcome = launcher._work_once(grant, worker, pins, [], None, None, time.monotonic() + 30, None)
+    assert outcome.status == "REFUSED"
     read.assert_not_called()
 
 
@@ -200,7 +231,31 @@ def test_driver_error_is_reduced_to_fixed_outcome(candidate, monkeypatch, caplog
     monkeypatch.setattr(launcher, "read_migrator_secret", lambda *_: secret)
     monkeypatch.setattr(launcher.psycopg, "connect", driver_error)
     monkeypatch.setattr(launcher.sqlalchemy, "create_engine", create_engine)
-    outcome = launcher._work_once(grant, worker, pins, [], None, None, time.time()+30, None)
-    assert outcome == "UNKNOWN"
+    outcome = launcher._work_once(grant, worker, pins, [], None, None, time.monotonic() + 30, None)
+    assert outcome.status == "UNKNOWN"
     assert marker not in caplog.text
     assert not any(secret)
+
+
+
+def test_profile_cannot_change_target_or_role(candidate):
+    candidate.fields["profile"] = "NATIVE_REHEARSAL"
+    with pytest.raises(ValueError, match="P5_ADMISSION_BLOCKED"):
+        launcher._VerifiedMigrationGrant(**candidate.fields)
+
+
+def test_closed_native_profile_accepts_only_fixture_target(candidate):
+    data = candidate.manifest
+    data["role"] = "bizzi_test_migrate"
+    data["destination"].update(port=5437, name="bizzi_test")
+    candidate.fields.update(
+        profile="NATIVE_REHEARSAL",
+        destination=launcher.DatabaseDestination(**data["destination"]),
+        destination_pin=pin(raw(data["destination"])),
+        manifest_pin=pin(raw(data)),
+    )
+    candidate.fields["attempt"].role = "bizzi_test_migrate"
+    prepare(candidate)
+    candidate.fields["attempt"].role = "bizzi_v1_migrate"
+    with pytest.raises(ValueError, match="P5_ADMISSION_BLOCKED"):
+        prepare(candidate)

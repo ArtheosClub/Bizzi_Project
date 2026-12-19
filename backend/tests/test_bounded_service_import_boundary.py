@@ -1213,7 +1213,7 @@ def test_v1_migration_launcher_boundary():
     assert named == {
         "app.v1_product_policy": {"DatabaseDestination"},
         "app.v1_migration_custody": {"read_migrator_secret"},
-        "app.v1_migration_window": {"run_window_once"},
+        "app.v1_migration_window": {"run_window_once", "_WorkerOutcome", "_WindowOutcome"},
     }
     assert {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
             for alias in node.names} == {
@@ -1245,6 +1245,10 @@ def test_v1_migration_custody_boundary():
 def test_v1_migration_window_boundary():
     tree = ast.parse((APP / "v1_migration_window.py").read_text(), feature_version=(3, 9))
     assert MATRIX["app.v1_migration_window"] == {"app.v1_migration_launcher"}
+    typed = {node.name for node in tree.body if isinstance(node, ast.ClassDef)
+             and any(isinstance(base, ast.Attribute) and base.attr == "NamedTuple"
+                     for base in node.bases)}
+    assert typed == {"_WorkerOutcome", "_WindowOutcome"}
     assert {node.module: {alias.name for alias in node.names}
             for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)} == {
         "__future__": {"annotations"},
