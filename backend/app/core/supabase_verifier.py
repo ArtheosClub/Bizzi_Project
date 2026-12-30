@@ -205,9 +205,21 @@ def _validate_claims(claims: dict[str, object], issuer: str, now: int) -> Verifi
     ):
         raise ValueError
     issued, expiry = _epoch(claims.get("iat")), _epoch(claims.get("exp"))
-    if not 0 < expiry - issued <= 3600 or now >= expiry or issued > now + 30:
+    if not 0 < expiry - issued <= 3600 or now >= expiry or issued > now:
         raise ValueError
-    if "nbf" in claims and _epoch(claims["nbf"]) > now + 30:
+    if "nbf" in claims and _epoch(claims["nbf"]) > now:
+        raise ValueError
+    methods = claims.get("amr")
+    if claims.get("aal") != "aal2" or not isinstance(methods, list) or not methods:
+        raise ValueError
+    fresh_totp = False
+    for entry in methods:
+        if not isinstance(entry, dict) or not isinstance(entry.get("method"), str):
+            raise ValueError
+        stamp = _int(entry.get("timestamp"))
+        if entry["method"] == "totp" and 0 <= now - stamp <= 3600:
+            fresh_totp = True
+    if not fresh_totp:
         raise ValueError
     from app.core.authentication import VerifiedIdentity
 

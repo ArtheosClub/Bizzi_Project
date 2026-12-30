@@ -127,7 +127,7 @@ def _database(
         raise ProductManifestError()
     roles = _object(data["roles"], *_OPERATIONS)
     task_list, bootstrap, recovery = (_matched(roles[op], _IDENTIFIER) for op in _OPERATIONS)
-    if "bizzi" in (task_list, bootstrap, recovery) or bootstrap in {task_list, recovery}:
+    if "bizzi" in (task_list, bootstrap, recovery) or len({task_list, bootstrap, recovery}) != 3:
         raise ProductManifestError()
     return destination, DatabaseRoles(task_list, bootstrap, recovery)
 

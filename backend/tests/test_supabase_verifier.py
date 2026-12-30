@@ -42,6 +42,8 @@ def _claims(**overrides):
         "role": "authenticated",
         "is_anonymous": False,
         "sub": SUBJECT,
+        "aal": "aal2",
+        "amr": [{"method": "totp", "timestamp": overrides.get("iat", NOW - 5)}],
         "iat": NOW - 5,
         "exp": NOW + 60,
     } | overrides
@@ -232,7 +234,32 @@ def test_claim_wrong_type_or_value(profile, field, value):
         verifier.verify(_sign(key, _claims(**{field: value})))
 
 
-@pytest.mark.parametrize("field", ["iss", "aud", "sub", "role", "is_anonymous", "iat", "exp"])
+@pytest.mark.parametrize("entries", [
+    None, [], {}, [None], [{}], [{"timestamp": NOW}], [{"method": "totp"}],
+    [{"method": "totp", "timestamp": True}], [{"method": "totp", "timestamp": float(NOW)}],
+    [{"method": "totp", "timestamp": NOW - 3601}], [{"method": "totp", "timestamp": NOW + 1}],
+    [{"method": "mfa/totp", "timestamp": NOW}], [{"method": "phone", "timestamp": NOW}],
+    [{"method": "totp", "timestamp": NOW}, {"method": 1, "timestamp": NOW}],
+    [{"method": "totp", "timestamp": NOW}, None],
+])
+def test_bad_amr(profile, entries):
+    key, _, settings = profile
+    with pytest.raises(UnauthenticatedError):
+        verifier = SupabaseTokenVerifier(settings(), clock=lambda: NOW)
+        verifier.verify(_sign(key, _claims(amr=entries)))
+
+
+def test_fresh_totp_inclusive_boundary_single_clock(profile):
+    key, _, settings = profile
+    times = iter([NOW])
+    verifier = SupabaseTokenVerifier(settings(), clock=lambda: next(times))
+    entries = [{"method": "password", "timestamp": NOW}, {"method": "totp", "timestamp": NOW-3600}]
+    assert verifier.verify(_sign(key, _claims(amr=entries))) == VerifiedIdentity(ISSUER, SUBJECT)
+
+
+@pytest.mark.parametrize("field", [
+    "iss", "aud", "sub", "role", "is_anonymous", "iat", "exp", "aal", "amr",
+])
 def test_required_claim_missing(profile, field):
     key, _, settings = profile
     verifier = SupabaseTokenVerifier(settings(), clock=lambda: NOW)
@@ -245,8 +272,9 @@ def test_required_claim_missing(profile, field):
 @pytest.mark.parametrize(("patch", "accepted"), [
     ({"sub": "a"}, True), ({"sub": "а" * 255}, True), ({"sub": "а" * 256}, False),
     ({"iat": NOW, "exp": NOW + 3600}, True), ({"iat": NOW, "exp": NOW + 3601}, False),
-    ({"iat": NOW + 30}, True), ({"iat": NOW + 31}, False),
-    ({"nbf": NOW + 30}, True), ({"nbf": NOW + 31}, False),
+    ({"aal": "aal1"}, False), ({"aal": ["aal2"]}, False),
+    ({"iat": NOW + 30}, False), ({"iat": NOW + 1}, False),
+    ({"nbf": NOW + 30}, False), ({"nbf": NOW + 1}, False), ({"nbf": NOW}, True),
     ({"exp": NOW + 1}, True), ({"exp": NOW, "nbf": NOW + 30}, False),
     ({"exp": NOW - 1}, False), ({"iat": NOW + 1, "exp": NOW + 1}, False),
     ({"iat": NOW + 2, "exp": NOW + 1}, False),
@@ -280,6 +308,10 @@ def test_claim_epoch_reachable_endpoints(profile, field, value):
     verifier = SupabaseTokenVerifier(settings(), clock=lambda: now)
     claims = _claims(iat=now, exp=min(now + 2, EPOCH_LIMIT - 1))
     claims[field] = value
+    if field == "nbf" and value > now:
+        with pytest.raises(UnauthenticatedError):
+            verifier.verify(_sign(key, claims))
+        return
     assert verifier.verify(_sign(key, claims)) == VerifiedIdentity(ISSUER, SUBJECT)
 
 

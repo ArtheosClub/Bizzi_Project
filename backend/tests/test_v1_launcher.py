@@ -73,7 +73,7 @@ def artifact():
         manifest.write_bytes(encode(fixture))
         raw = manifest.read_bytes()
         credential = path / "fixture-credential"
-        credential.write_bytes(b"synthetic-route-value\n")
+        credential.write_bytes(b"b2" * 32 + b"\n")
         credential.chmod(0o600)
         yield raw, {
             "expected_sha256": sha256(raw).hexdigest(),

@@ -11,7 +11,8 @@ from app.v1_product_policy import DatabaseDestination, DatabaseRoles, V1ProductM
 _CONNECTION_CHECK = text(
     "SELECT current_database(), current_user, pg_catalog.host(pg_catalog.inet_server_addr()), "
     "pg_catalog.inet_server_port(), pg_catalog.pg_is_in_recovery(), "
-    "(SELECT system_identifier::text FROM pg_catalog.pg_control_system())"
+    "(SELECT system_identifier::text FROM pg_catalog.pg_control_system()), "
+    "pg_catalog.current_setting('application_name'), pg_catalog.pg_backend_pid()"
 )
 
 
@@ -105,15 +106,51 @@ def check_connection(
         _refuse()
     try:
         row = tuple(connection.execute(_CONNECTION_CHECK).one())
-    except SQLAlchemyError:
-        pass
-    else:
+        if tuple(map(type, row)) != (str, str, str, int, bool, str, str, int):
+            _refuse()
+        driver = connection.connection.driver_connection
+        if driver is None:
+            _refuse()
+        pid = driver.info.backend_pid
+        app_name = f"bizzi_v1_{operation}"
         database = manifest.database
         expected = (
             database.name, _operation_role(manifest.database_roles, operation), database.address,
-            database.port, False, database.server_id,
+            database.port, False, database.server_id, app_name, pid,
         )
-        expected_types = (str, str, str, int, bool, str)
-        if tuple(type(value) for value in row) == expected_types and row == expected:
+        if (
+            type(pid) is int and pid > 0 and row == expected
+            and driver.info.parameter_status("application_name") == app_name
+            and _bound(connection, database, operation, pid)
+        ):
             return
+    except Exception:
+        pass
     _refuse()
+
+
+# Neither source is wired in repository builds. Only isolated doubles supply evidence.
+# Instance includes postmaster start identity, not merely a reusable process number.
+type _Binding = tuple[str, str, str, str, str, int]  # server, volume, instance, op, generation, PID
+
+
+def _current_grant(connection: Connection) -> _Binding | None:
+    return None
+
+
+def _controller_observation(connection: Connection) -> _Binding | None:
+    return None
+
+
+def _bound(connection: Connection, db: DatabaseDestination, operation: str, pid: int) -> bool:
+    grant = _current_grant(connection)
+    observed = _controller_observation(connection)
+    for proof in (grant, observed):
+        if (
+            type(proof) is not tuple or len(proof) != 6
+            or any(type(s) is not str or not s for s in proof[:5])
+            or type(proof[5]) is not int or proof[5] != pid
+            or proof[:2] != (db.server_id, db.volume_id) or proof[3] != operation
+        ):
+            return False
+    return grant == observed
