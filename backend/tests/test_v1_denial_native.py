@@ -8,6 +8,7 @@ from app.v1_denial_process import Refused
 
 @pytest.fixture
 def native(monkeypatch):
+    monkeypatch.setattr(n, "image", Mock())
     s = n.Native("one", lambda: True)
     s.owner = n.Owner(222, 222, 901, "one")
     s.proc = Mock(pid=222)
@@ -85,3 +86,88 @@ def test_busy_no_spawn(native, monkeypatch):
     with pytest.raises(ValueError):
         native.spawn(n.create_denial_app(), *n.ADDRESS, 130.0)
     n.subprocess.Popen.assert_not_called()
+
+
+@pytest.mark.parametrize("reason", ["rejected", "revoked", "recorder", "timeout", "parent"])
+def test_blocked_handoff(native, monkeypatch, reason):
+    parent = Mock()
+    parent.recv.return_value = b""
+    monkeypatch.setattr(n, "send", Mock())
+    monkeypatch.setattr(n, "receive", Mock(return_value={}))
+    monkeypatch.setattr(n, "validate", Mock())
+    monkeypatch.setattr(n, "startup_fds", Mock())
+    monkeypatch.setattr(n, "socket", Mock())
+    n.sockets.return_value = {}
+    native.persist = Mock()
+    if reason == "rejected":
+        n.validate.side_effect = ValueError
+    if reason == "timeout":
+        n.receive.side_effect = TimeoutError
+    if reason == "parent":
+        n.receive.side_effect = EOFError
+    if reason == "revoked":
+        native.active = Mock(side_effect=[True, False])
+    if reason == "recorder":
+        native.persist.side_effect = OSError
+    with pytest.raises((ValueError, OSError, EOFError)):
+        native.handshake(parent, native.owner, 130.0, 200.0)
+    n.socket.send_fds.assert_not_called()
+    n.socket.socket.assert_not_called()
+
+
+def test_confined_argv(native, monkeypatch):
+    from unittest.mock import MagicMock
+
+    native.proc = None
+    native.startup = 145.0
+    native.profile = b"(deny default)\\n"
+    native.persist = Mock()
+    parent, endpoint = Mock(), MagicMock()
+    n.listeners.return_value = []
+    monkeypatch.setattr(n, "socket", Mock())
+    n.socket.socketpair.return_value = (parent, endpoint)
+    monkeypatch.setattr(n, "threading", Mock())
+    monkeypatch.setattr(n, "subprocess", Mock())
+    n.subprocess.Popen.return_value.pid = 222
+    monkeypatch.setattr(native, "handshake", Mock(side_effect=ValueError))
+    with pytest.raises(ValueError):
+        native.spawn(n.create_denial_app(), *n.ADDRESS, 200.0)
+    args, kwargs = n.subprocess.Popen.call_args
+    assert args[0] == [
+        "/usr/bin/sandbox-exec",
+        "-p",
+        native.profile.decode(),
+        n.PYTHON,
+        "-I",
+        "-S",
+        "-B",
+        "-c",
+        n.BOOT,
+    ]
+    assert kwargs["env"] == {} and kwargs["cwd"] == n.ROOT and kwargs["close_fds"]
+    assert kwargs["stdin"] == endpoint.fileno.return_value
+    parent.close.assert_called_once()
+    native.proc.wait.assert_called_once()
+    n.socket.send_fds.assert_not_called()
+
+
+def test_commit_before_bind(native, monkeypatch):
+    from unittest.mock import MagicMock
+
+    sequence = []
+    parent = Mock()
+    parent.recv.return_value = b"OK"
+    for name in ("send", "receive", "validate", "startup_fds"):
+        monkeypatch.setattr(n, name, Mock())
+    monkeypatch.setattr(n, "socket", MagicMock())
+    n.sockets.return_value = {}
+    n.listeners.return_value = []
+    native.persist = lambda proof: sequence.append("proof")
+    listener = n.socket.socket.return_value.__enter__.return_value
+    listener.bind.side_effect = lambda addr: sequence.append(addr)
+    listener.getsockname.return_value = n.ADDRESS
+    listener.getsockopt.return_value = 0
+    n.socket.send_fds.side_effect = lambda *_: sequence.append("transfer") or 32
+    native.handshake(parent, native.owner, 130.0, 200.0)
+    assert sequence == ["proof", n.ADDRESS, "transfer"]
+    n.socket.send_fds.assert_called_once()

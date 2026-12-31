@@ -66,19 +66,37 @@
       "source": "app/v1_denial_authority.py",
       "destination": "lib/product/app/v1_denial_authority.py",
       "mode": "0444",
-      "sha256": "07998ecf1b7cb566c265f4f52854ba31ea2146d7f05b42a502773567a584c025"
+      "sha256": "40c9674675ce5bf8c3f185a57f3139927889d560cabcdc94d44a19e04a7f15cc"
     },
     {
       "source": "app/v1_denial_evidence.py",
       "destination": "lib/product/app/v1_denial_evidence.py",
       "mode": "0444",
-      "sha256": "a708e33e0b6eb4d465aacda53bfc7096da01bdeaf7a93fbc081aaef9d345663c"
+      "sha256": "feedc000eac6a1d0e8c69bcb767f29c8c80c673ab6337d3795b87fc4adc627a7"
     },
     {
       "source": "app/v1_denial_native.py",
       "destination": "lib/product/app/v1_denial_native.py",
       "mode": "0444",
-      "sha256": "644df49b840d8333b7c61aa8e0fc70226d41973d4dd5693b057411d695c13c9b"
+      "sha256": "752911fbb16a6f3e00f7524bc8cb6551e53dc7f6b1edb6f6cc683019c1b76e6c"
+    },
+    {
+      "source": "app/v1_denial_recorder.py",
+      "destination": "lib/product/app/v1_denial_recorder.py",
+      "mode": "0444",
+      "sha256": "fd5330cc78a5d127dbb70e6db4004bd327f6f7d516582425f3b639ea0bcca8e0"
+    },
+    {
+      "source": "app/v1_denial_canary.py",
+      "destination": "lib/product/app/v1_denial_canary.py",
+      "mode": "0444",
+      "sha256": "31db96948589493a7d3493eb1db8a173dac70e7529409da3bff9f7e03f175ff1"
+    },
+    {
+      "source": "packaging/p6_child.sb",
+      "destination": "packaging/p6_child.sb",
+      "mode": "0444",
+      "sha256": "92b61f2f2abdc8cb86e7245c25006ebe9e1fdd3df6eb8fd71d6339c616923389"
     }
   ],
   "wheels": [

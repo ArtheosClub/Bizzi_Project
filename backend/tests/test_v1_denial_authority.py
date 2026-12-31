@@ -17,6 +17,9 @@ def grant():
     release = dict.fromkeys(a.DIGESTS, "a" * 64)
     release.update(dict.fromkeys(a.NAMES, "demo"))
     release.update(
+        proof_mode="enforcement-s",
+        canary_spec_sha256=a.SPEC,
+        profile_sha256=a.rec.PROFILE_PIN,
         commit="1" * 40,
         tree="2" * 40,
         revocation_generation=2,
@@ -43,7 +46,7 @@ def test_d1():
     raw = e.encode(g)
     policy = pinned(release, raw)
     assert a.authenticate(policy, raw) == g
-    assert a.TRUST == Path("/private/var/db/bizzi-p6")
+    assert a.TRUST == Path("/Users/andrew/BizziV1/trust/p6/attempt_01")
     assert a.TRUST not in a.CONTROL.parents
     for bad in [raw + b"\n", raw.replace(b"demo", b"fake"), b"{}"]:
         with pytest.raises(ValueError):
@@ -106,7 +109,15 @@ def private(tmp_path, monkeypatch):
     stat = os.stat
     with monkeypatch.context() as m:
         m.setattr(e, "os", Mock(wraps=os))
-        for key in ("O_RDONLY", "O_WRONLY", "O_NONBLOCK", "O_CREAT", "O_EXCL", "O_NOFOLLOW"):
+        for key in (
+            "O_DIRECTORY",
+            "O_RDONLY",
+            "O_WRONLY",
+            "O_NONBLOCK",
+            "O_CREAT",
+            "O_EXCL",
+            "O_NOFOLLOW",
+        ):
             setattr(e.os, key, getattr(os, key))
         e.os.fstat.side_effect = lambda fd: synthetic(original(fd))
         e.os.stat.side_effect = lambda *args, **kw: synthetic(stat(*args, **kw))
@@ -179,6 +190,9 @@ def test_payload():
         "app/v1_denial_native.py",
         "app/v1_denial_authority.py",
         "app/v1_denial_evidence.py",
+        "app/v1_denial_recorder.py",
+        "app/v1_denial_canary.py",
+        "packaging/p6_child.sb",
     }
     for row in manifest["files"]:
         path = root / row["source"]
@@ -195,9 +209,17 @@ def test_denial_edges():
         "v1ctl": {"v1_denial_process", "v1_denial_authority"},
         "v1_denial_process": {"v1_denial"},
         "v1_denial": set(),
-        "v1_denial_native": {"v1_denial", "v1_denial_evidence", "v1_denial_process"},
+        "v1_denial_recorder": set(),
+        "v1_denial_canary": set(),
+        "v1_denial_native": {
+            "v1_denial_canary",
+            "v1_denial",
+            "v1_denial_evidence",
+            "v1_denial_process",
+        },
         "v1_denial_authority": {
             "v1ctl",
+            "v1_denial_recorder",
             "v1_denial_process",
             "v1_denial_native",
             "v1_denial_evidence",
@@ -243,37 +265,34 @@ def test_cross_invocation_state(private, tmp_path, monkeypatch):
             return e.read(file, name)
         if name == "policy.json":
             return pinned(release, raw)
-        assert name == "observer.json"
-        data = {
-            k: g[k]
-            for k in (
-                "generation",
-                "boot_id",
-                "volume_id",
-                "host_id",
-                "inventory_sha256",
-                "launcher_sha256",
-            )
-        }
-        for key in ("clock", "spent"):
-            path = control / (key + ".json")
-            data[key + "_sha256"] = e.digest(path.read_bytes()) if path.exists() else None
-        return e.encode(
-            dict(
-                data,
-                **dict.fromkeys(e.COUNTERS, 0),
-                processes=0,
-                listeners=0,
-                utc_ms=int(now * 1000),
-                offset_ms=0,
-                isolated=True,
-                awake=True,
-                ancestors_safe=True,
-                revocation_generation=2,
-                unused=data["spent_sha256"] is None,
-            )
+        raise AssertionError(name)
+
+    from app import v1_denial_canary as c
+
+    monkeypatch.setattr(a.rec, "controls", lambda: None)
+    monkeypatch.setattr(a.rec, "fixtures", lambda *_: "d" * 64)
+    monkeypatch.setattr(a.rec, "release", lambda *_: a.rec.Release(b"profile", "b" * 64, "test"))
+
+    def measure(g, live, clock, spent, *_):
+        alive = int(not supervisor.closed.return_value)
+        return a.rec.Sample(
+            "demo",
+            "demo",
+            g["profile_sha256"],
+            clock,
+            spent,
+            10**10,
+            int(now * 1000),
+            0,
+            1,
+            True,
+            alive,
+            int(alive and supervisor.bound),
+            "test",
+            0,
         )
 
+    monkeypatch.setattr(a.rec, "measure", measure)
     monkeypatch.setattr(a, "read", snapshot)
     owner = proc.Owner(99, 99, 110, "demo")
     supervisor = Mock(owner=owner)
@@ -282,7 +301,46 @@ def test_cross_invocation_state(private, tmp_path, monkeypatch):
         owner, ((proc.HOST, proc.PORT),), proc.SURFACE, 0
     )
     supervisor.closed.return_value = True
-    supervisor.spawn.side_effect = lambda *_: setattr(supervisor.closed, "return_value", False)
+    supervisor.proc.returncode = 0
+
+    def spawn(*_):
+        supervisor.closed.return_value = False
+        supervisor.bound = False
+        q = dict(
+            pid=99,
+            birth=110,
+            group=99,
+            nonce="1" * 64,
+            generation="demo",
+            end=55.0,
+            work=130.0,
+            profile=g["profile_sha256"],
+            spec=c.SPEC,
+            module="b" * 64,
+        )
+        with monkeypatch.context() as m:
+            m.setattr(c, "os", Mock())
+            c.os.getpid.return_value = c.os.getsid.return_value = 99
+            m.setattr(c, "monotonic", lambda: 10.0)
+            m.setattr(c, "probe", lambda i: 1)
+            m.setattr(c, "Path", Mock())
+            m.setattr(
+                c,
+                "sha256",
+                Mock(
+                    wraps=e.sha256,
+                    side_effect=lambda b: (
+                        e.sha256(b) if isinstance(b, bytes) else Mock(hexdigest=lambda: "b" * 64)
+                    ),
+                ),
+            )
+            reply = c.respond(q)
+        supervisor.persist(
+            dict(challenge=q, reply=reply, owner_sha256=e.digest(repr(owner).encode()))
+        )
+        supervisor.bound = True
+
+    supervisor.spawn.side_effect = spawn
     supervisor.drain.side_effect = lambda *_: setattr(supervisor.closed, "return_value", True)
     monkeypatch.setattr(a, "Native", lambda *_: supervisor)
     client = Mock()
@@ -297,14 +355,47 @@ def test_cross_invocation_state(private, tmp_path, monkeypatch):
         return response
 
     client.getresponse.side_effect = respond
+    pin = e.digest(pinned(release, raw))
     try:
         for verb in ("preflight", "deny-check", "stop", "stop"):
-            provider = a.Provider(fd, private, -1, verb, 10.0)
+            provider = a.Provider(fd, private, -1, verb, 10.0, pin)
             assert ctl._execute((verb,), provider) == 0
         assert provider.journal.chain()[-1]["stage"] == "result"
+        assert provider.journal.detail()["labels"]["sql"]["value"] == "ENFORCED_ZERO"
         assert supervisor.spawn.call_count == 1
         assert client.request.call_count == 28
         with pytest.raises(ValueError):
-            a.Provider(fd, private, -1, "deny-check", 10.0)
+            a.Provider(fd, private, -1, "deny-check", 10.0, pin)
+        (control / "spent.json").unlink()
+        with pytest.raises(ValueError):
+            a.Provider(fd, private, -1, "deny-check", 10.0, pin)
+        (tmp_path / "proof" / "extra").touch()
+        with pytest.raises(ValueError):
+            provider.journal.chain()
     finally:
         os.close(fd)
+
+
+@pytest.mark.parametrize("mode", [0o400, 0o444, 0o600])
+def test_uid_ticket_mode(private, tmp_path, mode):
+    path = tmp_path / "policy.json"
+    path.write_bytes(b"{}\n")
+    path.chmod(mode)
+    if mode == 0o400:
+        assert e.read(private, path.name, trusted=True) == b"{}\n"
+    else:
+        with pytest.raises(ValueError):
+            e.read(private, path.name, trusted=True)
+
+
+def test_revoke_sticky(monkeypatch):
+    provider = object.__new__(a.Provider)
+    provider.control = 4
+    provider.cancelled = False
+    provider.spent = True
+    provider.generation = "one"
+    monkeypatch.setattr(a, "os", Mock())
+    a.os.listdir.return_value = ["fast-stop.json"]
+    assert provider.active("one") is False
+    a.os.listdir.return_value = []
+    assert provider.active("one") is False

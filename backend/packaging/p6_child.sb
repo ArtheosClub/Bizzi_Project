@@ -1,0 +1,36 @@
+(version 1)
+(deny default)
+; S01 system loader
+(allow file-read* file-map-executable
+  (subpath "/System/Library") (subpath "/usr/lib"))
+; S02 dedicated pinned interpreter, standard library and sealed site
+(allow file-read* file-map-executable
+  (subpath "/Users/andrew/BizziV1/v1/runtime")
+  (subpath "/Users/andrew/BizziV1/v1/lib/site"))
+; S03 traversal only
+(allow file-read-metadata
+  (literal "/") (literal "/Users") (literal "/Users/andrew")
+  (literal "/Users/andrew/BizziV1") (literal "/Users/andrew/BizziV1/v1")
+  (literal "/Users/andrew/BizziV1/v1/lib")
+  (literal "/Users/andrew/BizziV1/v1/lib/product")
+  (literal "/Users/andrew/BizziV1/v1/lib/product/app"))
+; S04 isolated import directory enumeration
+(allow file-read-data
+  (literal "/Users/andrew/BizziV1/v1/lib/product")
+  (literal "/Users/andrew/BizziV1/v1/lib/product/app"))
+; S05 exact child import closure
+(allow file-read*
+  (literal "/Users/andrew/BizziV1/v1/lib/product/app/__init__.py")
+  (literal "/Users/andrew/BizziV1/v1/lib/product/app/v1_denial.py")
+  (literal "/Users/andrew/BizziV1/v1/lib/product/app/v1_denial_process.py")
+  (literal "/Users/andrew/BizziV1/v1/lib/product/app/v1_denial_evidence.py")
+  (literal "/Users/andrew/BizziV1/v1/lib/product/app/v1_denial_native.py")
+  (literal "/Users/andrew/BizziV1/v1/lib/product/app/v1_denial_canary.py"))
+; S06 runtime inputs
+(allow sysctl-read)
+(allow file-read* (literal "/dev/null") (literal "/dev/urandom"))
+; S07 initial image only by path
+(allow process-exec
+  (literal "/Users/andrew/BizziV1/v1/runtime/bin/python3.13"))
+; S08 accept on the parent-supplied loopback TCP endpoint
+(allow network-inbound (local tcp "localhost:8765"))

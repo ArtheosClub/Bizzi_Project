@@ -1,13 +1,9 @@
-"""Slice 4 supplies root-owned, read-only policy.json and observer.json.
+"""Denial-only D1 authority. The outer pin comes from the independent RC ticket."""
 
-The policy envelope has exactly {grant_sha256, release}. policy_sha256 in
-the grant covers canonical release bytes alone, avoiding a circular digest.
-A separate trusted observer supplies cumulative measurements and ledger
-continuity. No observer, no authority. No provider is installed by this code.
-"""
-
+import fcntl
 import os
 import re
+import select
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -16,11 +12,12 @@ from pathlib import Path
 from time import monotonic, sleep, time
 from typing import TYPE_CHECKING
 
+import app.v1_denial_recorder as rec
 from app.v1_denial_evidence import (
-    COUNTERS,
     SCHEMA,
     Journal,
     Object,
+    acl,
     create,
     decode,
     digest,
@@ -29,7 +26,7 @@ from app.v1_denial_evidence import (
     read,
     require,
 )
-from app.v1_denial_native import PYTHON, ROOT, Native, listeners
+from app.v1_denial_native import PYTHON, ROOT, SPEC, Native, Owner, command, listeners, validate
 from app.v1_denial_process import HOST, MATRIX, PORT, SURFACE
 
 if TYPE_CHECKING:
@@ -38,9 +35,13 @@ if TYPE_CHECKING:
 HOME = Path("/Users/andrew/BizziV1")
 CONTROL = HOME / "control/p6/attempt_01"
 EVIDENCE = HOME / "evidence/p6/attempt_01"
-TRUST = Path("/private/var/db/bizzi-p6")
+TRUST = HOME / "trust/p6/attempt_01"
 VERBS = ("preflight", "deny-check", "health", "stop", "fast-stop")
 DIGESTS = (
+    "profile_sha256",
+    "canary_spec_sha256",
+    "sandbox_exec_sha256",
+    "interpreter_sha256",
     "answer_sha256",
     "receipt_sha256",
     "verification_sha256",
@@ -50,7 +51,7 @@ DIGESTS = (
 )
 NAMES = ("generation", "release_id", "decision_id", "boot_id", "volume_id", "host_id")
 FIXED: Object = dict(
-    schema="p6-grant-v1",
+    schema="p6-grant-v2",
     mode="denial",
     attempt_id="attempt_01",
     uid=501,
@@ -75,7 +76,7 @@ def authenticate(policy: bytes, raw: bytes) -> Object:
         set(envelope) == {"release", "grant_sha256"} and digest(raw) == envelope["grant_sha256"]
     )
     release = envelope["release"]
-    fields = {*DIGESTS, *NAMES, "commit", "tree", "revocation_generation"}
+    fields = {*DIGESTS, *NAMES, "commit", "tree", "revocation_generation", "proof_mode"}
     require(type(release) is dict and set(release) == fields)
     for k in DIGESTS + ("commit", "tree"):
         require(
@@ -89,6 +90,8 @@ def authenticate(policy: bytes, raw: bytes) -> Object:
         require(bool(re.fullmatch(r"[\w.-]{1,128}", release[k])))
     require(type(release["revocation_generation"]) is int and release["revocation_generation"] >= 0)
     require(release["evidence_schema_sha256"] == digest(SCHEMA.encode()))
+    require(release["proof_mode"] == "enforcement-s" and release["canary_spec_sha256"] == SPEC)
+    require(release["profile_sha256"] == rec.PROFILE_PIN)
     grant = decode(raw)
     expected = dict(FIXED, **release, policy_sha256=digest(encode(release)))
     require(
@@ -152,9 +155,20 @@ def transcript(rows: list[Object], *, preflight: bool = False, external: bool = 
 
 
 class Provider:
-    def __init__(self, control: int, evidence: int, trust: int, verb: str, start: float):
+    @staticmethod
+    def ticket(end: float) -> str:
+        remaining = end - monotonic()
+        require(remaining > 0 and bool(select.select([0], [], [], min(1.0, remaining))[0]))
+        data = os.read(0, 66)
+        require(bool(re.fullmatch(b"[a-f0-9]{64}\\n", data)) and monotonic() < end)
+        return data[:-1].decode("ascii")
+
+    def __init__(
+        self, control: int, evidence: int, trust: int, verb: str, start: float, external: str
+    ):
         self.control, self.trust, self.verb = control, trust, verb
         self.policy = read(trust, "policy.json", trusted=True)
+        require(digest(self.policy) == external)
         raw = read(control, "grant.json")
         self.grant = g = authenticate(self.policy, raw)
         self.pin = digest(raw)
@@ -162,12 +176,24 @@ class Provider:
         self.native = Native(self.generation, lambda: self.active(self.generation))
         self.t0 = start
         self.wall = time() - (monotonic() - start)
-        self.spent = False
+        self.spent = verb not in ("deny-check", "preflight")
+        self.cancelled = False
+        self.sleep_base: int | None = None
+        self.cleanup: dict[str, Seal] = {}
+        self.proof: Object | None = None
+        if verb in ("deny-check", "preflight"):
+            fcntl.flock(control, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if verb != "preflight":
             clock = decode(read(control, "clock.json"))
             self.t0, self.wall = clock["t0"], clock["wall"]
             require(type(self.t0) is float and type(self.wall) is float)
-            require(clock == self.state())
+            require(encode(clock) == encode(self.state()))
+        self.live = rec.release(g, self.t0 + 180, command, acl)
+        self.native.profile = self.live.profile
+        self.native.module = self.live.module
+        self.native.startup = self.t0 + 45
+        self.native.persist = self.persist
+        self.fixtures = rec.fixtures(acl)
         self.journal = Journal(
             evidence,
             dict(
@@ -176,16 +202,28 @@ class Provider:
                 attempt_id=g["attempt_id"],
                 release_id=g["release_id"],
                 inventory_sha256=g["inventory_sha256"],
+                release_sha256=g["policy_sha256"],
+                profile_sha256=g["profile_sha256"],
+                canary_spec_sha256=SPEC,
+                launcher_sha256=g["launcher_sha256"],
+                boot_id=g["boot_id"],
+                build=self.live.build,
+                fixtures_sha256=self.fixtures,
             ),
             self.t0,
         )
         if verb == "preflight":
             require(not self.journal.chain() and set(os.listdir(control)) == {"grant.json"})
+            require("proof" not in os.listdir(evidence))
+            rec.controls()
             self.inspect(verb)
             create(control, "clock.json", encode(self.state()))
         elif verb == "deny-check":
             rows = self.journal.chain()
             transcript(rows, preflight=True)
+            require(len(self.journal.artifacts()) == 1)
+            self.verify_samples()
+            rec.controls()
             require(rows[-1]["stage"] == "preflight" and rows[-1]["status"] == "PASS")
         else:
             require(read(control, "spent.json") == encode(self.state()))
@@ -199,65 +237,110 @@ class Provider:
             boot_id=self.grant["boot_id"],
         )
 
-    def facts(self, cleanup: bool = False) -> Object:
-        g = self.grant
+    def facts(self, cleanup: bool = False) -> rec.Sample:
+        require(os.getuid() == os.geteuid() == 501)
         require(read(self.trust, "policy.json", trusted=True) == self.policy)
         require(digest(read(self.control, "grant.json")) == self.pin)
-        observed = decode(read(self.trust, "observer.json", trusted=True))
-        keys = {
-            "generation",
-            "boot_id",
-            "volume_id",
-            "host_id",
-            "inventory_sha256",
-            "launcher_sha256",
-        }
-        require(
-            set(observed)
-            == keys
-            | set(COUNTERS)
-            | {
-                "utc_ms",
-                "offset_ms",
-                "isolated",
-                "awake",
-                "ancestors_safe",
-                "revocation_generation",
-                "unused",
-                "clock_sha256",
-                "spent_sha256",
-                "processes",
-                "listeners",
-            }
+        names = set(os.listdir(self.control))
+        expected = {"grant.json"}
+        state = encode(self.state())
+        clock = spent = None
+        if self.verb != "preflight" or "clock.json" in names:
+            expected.add("clock.json")
+            require(read(self.control, "clock.json") == state)
+            clock = digest(state)
+        if self.spent:
+            expected.add("spent.json")
+            require(read(self.control, "spent.json") == state)
+            spent = digest(state)
+        if names & {"stop.json", "fast-stop.json"}:
+            self.cancelled = True
+        require(names - {"stop.json", "fast-stop.json"} == expected)
+        require(cleanup or not self.cancelled)
+        end = self.t0 + (
+            180 if cleanup else 120 if self.spent else 15 if self.verb == "preflight" else 45
         )
-        require(all(observed[k] == g[k] for k in keys))
-        require(observed["ancestors_safe"] is True)
-        now = time()
-        require(type(observed["utc_ms"]) is int and 0 <= now * 1000 - observed["utc_ms"] < 2000)
-        require(type(observed["offset_ms"]) is int and abs(observed["offset_ms"]) <= 500)
-        require(abs(now - self.wall - (monotonic() - self.t0)) < 1)
+        require(rec.release(self.grant, end, command, acl) == self.live)
+        require(rec.fixtures(acl) == self.fixtures)
+        rows = listeners(end)
+        if rows and self.verb == "deny-check":
+            if self.proof is None or self.native.owner is None:
+                raise ValueError("unattributed listener")
+            self.native.verify(self.native.owner, end)
+            require(rows[0][0] == self.native.owner.pid)
+        sample = rec.measure(self.grant, self.live, clock, spent, end, command, len(rows))
+        rec.validate(sample, int(monotonic() * 1e9), int(time() * 1000))
+        if self.sleep_base is None:
+            self.sleep_base = sample.sleep_ns
+        require(abs(sample.sleep_ns - self.sleep_base) < 1_000_000_000)
+        require(abs(time() - self.wall - (monotonic() - self.t0)) < 1)
+        require(monotonic() < end)
         if not cleanup:
-            require(observed["awake"] is True and observed["isolated"] is True)
             require(
-                type(observed["revocation_generation"]) is int
-                and observed["revocation_generation"] == g["revocation_generation"]
+                not self.cancelled
+                and not set(os.listdir(self.control)) & {"stop.json", "fast-stop.json"}
             )
-            require(all(type(observed[k]) is int and observed[k] == 0 for k in COUNTERS))
-        if self.verb != "preflight":
-            require(read(self.control, "clock.json") == encode(self.state()))
-            require(observed["clock_sha256"] == digest(encode(self.state())))
-        if self.spent or self.verb in ("stop", "fast-stop", "health"):
+        return sample
+
+    def persist(self, proof: Object) -> None:
+        require(self.proof is None and self.spent and self.active(self.generation))
+        require(monotonic() < proof["challenge"]["end"])
+        self.check_reply(proof)
+        require(proof["owner_sha256"] == digest(repr(self.native.owner).encode()))
+        sample = self.facts()
+        require(sample.processes == 1 and not sample.listeners)
+        self.journal.save("canary", dict(proof, sample=sample.data()))
+        self.proof = proof
+        self.verify_samples()
+
+    def check_reply(self, proof: Object) -> None:
+        q = proof["challenge"]
+        validate(q, proof["reply"])
+        owner = Owner(q["pid"], q["group"], q["birth"], q["generation"])
+        require(proof["owner_sha256"] == digest(repr(owner).encode()))
+        require(q["generation"] == self.generation and q["profile"] == self.grant["profile_sha256"])
+        require(q["module"] == self.live.module and self.t0 < q["end"] <= self.t0 + 45)
+        require(q["work"] <= self.t0 + 120)
+
+    def verify_samples(self) -> None:
+        last = int(self.t0 * 1e9)
+        state = digest(encode(self.state()))
+        baseline = None
+        for i, row in enumerate(self.journal.artifacts()):
+            payload = row["payload"]
+            if i == 2:
+                require(set(payload) == {"challenge", "reply", "owner_sha256", "sample"})
+                self.check_reply(payload)
+                if self.verb == "deny-check":
+                    require(payload == dict(self.proof or {}, sample=payload["sample"]))
+            else:
+                require(set(payload) == {"sample"})
+            s = rec.Sample(**payload["sample"])
+            rec.validate(s, s.sample_monotonic_ns, s.utc_ms)
+            require(s.generation == self.generation and s.boot_id == self.grant["boot_id"])
+            require(s.build == self.live.build and s.profile_sha256 == self.grant["profile_sha256"])
+            require(s.clock_sha256 == state and s.spent_sha256 == (state if i else None))
+            if i == 2:
+                require(s.sample_monotonic_ns < payload["challenge"]["end"] * 1e9)
+            require(last <= s.sample_monotonic_ns <= int(monotonic() * 1e9))
+            last = s.sample_monotonic_ns
+            if baseline is None:
+                baseline = s.sleep_ns
+                self.sleep_base = baseline
+            require(abs(s.sleep_ns - baseline) < 1_000_000_000)
+            elapsed = last / 1e9 - self.t0
+            require(abs(s.utc_ms / 1000 - self.wall - elapsed) < 1)
+            require(elapsed < (15, 45, 45, 45, 120, 165)[i])
             require(
-                observed["unused"] is False
-                and observed["spent_sha256"] == digest(encode(self.state()))
+                (s.processes, s.listeners) == ((0, 0), (0, 0), (1, 0), (1, 1), (1, 1), (0, 0))[i]
             )
-            require(read(self.control, "spent.json") == encode(self.state()))
-        return observed
 
     def inspect(self, verb: str) -> "Seal":
         from app.v1ctl import Seal
 
         cleanup = verb in ("stop", "fast-stop")
+        if cleanup and verb in self.cleanup and self.spent:
+            return self.cleanup[verb]
         obs = self.facts(cleanup)
         right = self.grant["rights"][verb]
         now = time()
@@ -269,12 +352,16 @@ class Provider:
                 self.wall < epoch(self.grant["latest_start_utc"])
                 and epoch(self.grant["valid_until_utc"]) - self.wall > 180
             )
-            require(obs["processes"] == obs["listeners"] == 0 and obs["unused"] is True)
+            require(obs.processes == obs.listeners == 0 and obs.spent_sha256 is None)
             require("spent.json" not in os.listdir(self.control))
             require(not listeners(self.t0 + (15 if verb == "preflight" else 45)))
         if cleanup and self.verb == verb:
             require(monotonic() < min(expires, self.t0 + (165 if verb == "stop" else 180)))
-        if cleanup and self.verb == verb and obs["processes"] != 0:
+        if (
+            cleanup
+            and self.verb == verb
+            and (obs.processes != 0 or "shutdown.json" not in os.listdir(self.journal.fd))
+        ):
             # One-way generation-bound cancellation mailbox. Only the original
             # parent owns the control channel. This process never adopts a PID.
             name = verb + ".json"
@@ -283,10 +370,10 @@ class Provider:
             except FileExistsError:
                 require(read(self.control, name) == encode(self.state()))
             limit = min(expires, self.t0 + (165 if verb == "stop" else 180))
-            while self.facts(cleanup=True)["processes"] != 0:
+            while self.facts(cleanup=True).processes != 0:
                 require(monotonic() < limit)
                 sleep(0.02)
-        return Seal(
+        seal = Seal(
             self.generation,
             verb,
             expires,
@@ -298,12 +385,16 @@ class Provider:
             True,
             True,
             True,
-            obs["unused"] is True,
-            obs["awake"] is True,
+            obs.spent_sha256 is None,
+            obs.awake is True,
             True,
             True,
             launch,
         )
+
+        if cleanup and self.verb == "deny-check":
+            self.cleanup[verb] = seal
+        return seal
 
     def consume_attempt(self, generation: str) -> bool:
         require(generation == self.generation and self.verb == "deny-check")
@@ -311,20 +402,15 @@ class Provider:
         require(monotonic() < self.t0 + 45)
         create(self.control, "spent.json", encode(self.state()))
         self.spent = True
-        # The independent ledger must acknowledge this exact spend before bind.
-        until = min(self.t0 + 45, monotonic() + 2)
-        while monotonic() < until:
-            ledger = decode(read(self.trust, "observer.json", trusted=True))
-            if ledger["unused"] is False:
-                self.facts()
-                return True
-            sleep(0.02)
-        return False
+        self.journal.save("spent", dict(sample=self.facts().data()))
+        self.verify_samples()
+        return True
 
     def active(self, generation: str) -> bool:
         if any(name in os.listdir(self.control) for name in ("stop.json", "fast-stop.json")):
+            self.cancelled = True
             return False
-        if generation != self.generation or not self.spent:
+        if self.cancelled or generation != self.generation or not self.spent:
             return False
         return monotonic() < min(
             self.t0 + 120,
@@ -337,6 +423,8 @@ class Provider:
         return self.native
 
     def probe(self, index: int) -> None:
+        if index == 0:
+            self.journal.save("serving", dict(sample=self.facts().data()))
         method, path, status, _ = MATRIX[index]
         self.journal.append(
             self.verb,
@@ -354,6 +442,8 @@ class Provider:
         )
 
     def stage(self, stage: str, phase: str) -> None:
+        if stage == "probes" and phase == "after":
+            self.journal.save("served", dict(sample=self.facts().data()))
         self.journal.append(self.verb, stage, phase, "START" if phase == "before" else "PASS")
         if phase == "after" and stage in ("admission", "probes"):
             self.journal.append(self.verb, stage, "summary", "PASS")
@@ -363,8 +453,12 @@ class Provider:
             self.journal.append(verb, "shutdown", "after", "UNKNOWN")
             return False
         if verb == "preflight":
+            require("proof" not in os.listdir(self.journal.fd))
+            rec.controls()
             self.inspect(verb)
             require(monotonic() < self.t0 + 15)
+            self.journal.save("preflight", dict(sample=self.facts().data()))
+            self.verify_samples()
             self.journal.append(verb, "preflight", "summary", "PASS")
             return monotonic() < self.t0 + 15
         if verb == "health":
@@ -372,9 +466,12 @@ class Provider:
         end = self.t0 + (180 if verb == "fast-stop" else 165)
         require(self.native.closed(end))
         facts = self.facts(cleanup=True)
-        require(facts["processes"] == facts["listeners"] == 0)
-        require(all(type(facts[k]) is int and facts[k] == 0 for k in COUNTERS))
-        require(facts["isolated"] is True and facts["awake"] is True)
+        require(facts.processes == facts.listeners == 0)
+        if verb == "deny-check":
+            require(not self.cancelled and self.proof is not None and monotonic() < end)
+            require(self.native.proc is not None and self.native.proc.returncode == 0)
+            self.journal.save("terminal", dict(sample=facts.data()))
+        self.verify_samples()
         rows = self.journal.chain()
         transcript(rows, external=verb != "deny-check")
         require(all(r["status"] != "UNKNOWN" for r in rows))
@@ -385,14 +482,8 @@ class Provider:
         if verb == "deny-check":
             owner = self.native.owner
             require(owner is not None)
-            detail = dict(
-                {k: facts[k] for k in COUNTERS},
-                closed=True,
-                mode="normal",
-                processes=0,
-                listeners=0,
-                owner_sha256=digest(repr(owner).encode()),
-            )
+            detail = self.journal.detail()
+            require(detail["owner_sha256"] == digest(repr(owner).encode()))
             self.journal.append(verb, "shutdown", "summary", "PASS", detail)
         elif rows[-1]["stage"] != "result":
             require(rows[-1]["stage"] == "shutdown" and rows[-1]["phase"] == "summary")
@@ -413,4 +504,4 @@ def installed(verb: str) -> Iterator[Provider]:
     require(__file__ == ROOT + "/lib/product/app/v1_denial_authority.py")
     require(os.getuid() == os.geteuid() == 501 and verb in VERBS)
     with directory(CONTROL) as c, directory(EVIDENCE) as e, directory(TRUST, trusted=True) as t:
-        yield Provider(c, e, t, verb, start)
+        yield Provider(c, e, t, verb, start, Provider.ticket(start + 1))

@@ -2,6 +2,7 @@
 
 import ctypes
 import os
+import secrets
 import signal
 import socket
 import struct
@@ -12,9 +13,14 @@ from http.client import HTTPConnection
 from time import monotonic, sleep
 
 from app.v1_denial import DenialApp, create_denial_app
-from app.v1_denial_evidence import require
-from app.v1_denial_process import HOST, PORT, SURFACE, Observation, Owner, _remaining
+from app.v1_denial_canary import SPEC as SPEC
+from app.v1_denial_canary import receive, respond, send
+from app.v1_denial_canary import validate as validate
+from app.v1_denial_evidence import Object, digest, require
+from app.v1_denial_process import HOST, PORT, SURFACE, Observation, _remaining
+from app.v1_denial_process import Owner as Owner
 
+SANDBOX = "/usr/bin/sandbox-exec"
 ROOT = "/Users/andrew/BizziV1/v1"
 PYTHON = ROOT + "/runtime/bin/python3.13"
 BOOT = (
@@ -92,18 +98,34 @@ def sockets(pid: int) -> dict[int, tuple[int, int, int]]:
     return result
 
 
+def image(pid: int) -> None:
+    lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+    buf = ctypes.create_string_buffer(4096)
+    require(lib.proc_pidpath(pid, buf, len(buf)) > 0 and buf.value == PYTHON.encode())
+
+
+def startup_fds(pid: int) -> None:
+    lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+    buf = ctypes.create_string_buffer(8192)
+    n = lib.proc_pidinfo(pid, 1, 0, buf, len(buf))
+    require(n == 24 and sorted(struct.iter_unpack("=iI", buf.raw[:n])) == [(0, 2), (1, 1), (2, 1)])
+
+
 def child() -> None:
-    """Only an inherited connected control endpoint and reserved TCP socket."""
+    channel = socket.socket(fileno=0)
+    require(channel.family == socket.AF_UNIX)
+    q = receive(channel, monotonic() + 2)
+    send(channel, respond(q), q["end"])
+    channel.settimeout(_remaining(q["end"]))
+    msg, fds, flags, _ = socket.recv_fds(channel, 64, 1)
+    require(len(fds) == 1 and flags == 0 and msg == bytes.fromhex(q["nonce"]))
+    deadline = q["work"]
+    _remaining(q["end"])
+    listener = socket.socket(fileno=fds[0])
+    require(listener.family == socket.AF_INET and listener.type == socket.SOCK_STREAM)
+    require(listener.getsockname() == ADDRESS and os.getsid(0) == os.getpid())
     import uvicorn
 
-    channel = socket.socket(fileno=0)
-    channel.settimeout(2.0)
-    msg, fds, _, _ = socket.recv_fds(channel, 64, 1)
-    require(len(fds) == 1 and len(msg) == 8)
-    deadline = struct.unpack("!d", msg)[0]
-    _remaining(deadline)
-    listener = socket.socket(fileno=fds[0])
-    require(listener.getsockname() == ADDRESS and os.getsid(0) == os.getpid())
     app = create_denial_app()
     require(app.routes == SURFACE)
     config = uvicorn.Config(
@@ -141,6 +163,10 @@ def child() -> None:
 
 class Native:
     def __init__(self, generation: str, active: Callable[[], bool]):
+        self.profile = b""
+        self.module = ""
+        self.startup = 0.0
+        self.persist: Callable[[Object], None] | None = None
         self.generation = generation
         self.active = active
         self.owner: Owner | None = None
@@ -162,15 +188,66 @@ class Native:
             require(self.owner == owner == identity(proc.pid, self.generation, deadline))
             _remaining(deadline)
 
+    def handshake(self, parent: socket.socket, owner: Owner, end: float, work: float) -> None:
+        require(self.persist is not None)
+        q = dict(
+            pid=owner.pid,
+            group=owner.group,
+            birth=owner.birth,
+            generation=self.generation,
+            nonce=secrets.token_hex(32),
+            profile=digest(self.profile),
+            module=self.module,
+            spec=SPEC,
+            end=end,
+            work=work,
+        )
+        send(parent, q, end)
+        reply = receive(parent, end)
+        validate(q, reply)
+        self.verify(owner, end)
+        image(owner.pid)
+        startup_fds(owner.pid)
+        require(not sockets(owner.pid) and self.active())
+        if self.persist is None:
+            raise ValueError("no recorder")
+        self.persist(dict(challenge=q, reply=reply, owner_sha256=digest(repr(owner).encode())))
+        self.verify(owner, end)
+        require(self.active() and not listeners(end))
+        image(owner.pid)
+        startup_fds(owner.pid)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            _remaining(end)
+            listener.bind(ADDRESS)
+            require(
+                listener.getsockname() == ADDRESS
+                and not listener.getsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR)
+            )
+            self.verify(owner, end)
+            require(self.active())
+            self.verify(owner, end)
+            image(owner.pid)
+            startup_fds(owner.pid)
+            parent.settimeout(_remaining(end))
+            require(
+                socket.send_fds(parent, [bytes.fromhex(str(q["nonce"]))], [listener.fileno()]) == 32
+            )
+            parent.settimeout(_remaining(end))
+            require(parent.recv(2) == b"OK")
+
     def spawn(self, app: DenialApp, host: str, port: int, deadline: float) -> None:
         require(self.proc is None and (host, port) == ADDRESS and app.routes == SURFACE)
         require(self.active() and not listeners(deadline))
+        work = deadline
+        deadline = min(work, self.startup)
+        _remaining(deadline)
+        profile = self.profile.decode("ascii")
+        require(bool(profile) and profile.encode() == self.profile and self.persist is not None)
         parent, endpoint = socket.socketpair()
         self.channel = parent
-        with endpoint, socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-            listener.bind(ADDRESS)
+        with endpoint:
             self.proc = subprocess.Popen(
-                [PYTHON, "-I", "-S", "-B", "-c", BOOT],
+                [SANDBOX, "-p", profile, PYTHON, "-I", "-S", "-B", "-c", BOOT],
                 cwd=ROOT,
                 env={},
                 stdin=endpoint.fileno(),
@@ -179,18 +256,22 @@ class Native:
                 start_new_session=True,
                 close_fds=True,
             )
+        try:
             self.owner = identity(self.proc.pid, self.generation, deadline)
-            threading.Thread(target=self.watch, args=(deadline,), daemon=True).start()
-            parent.settimeout(min(2.0, _remaining(deadline)))
-            require(self.active())
-            require(
-                socket.send_fds(parent, [struct.pack("!d", deadline)], [listener.fileno()]) == 8
-            )
-            require(parent.recv(2) == b"OK")
-        while not listeners(deadline):
-            _remaining(deadline)
-            sleep(0.01)
-        self.observe(deadline)
+            threading.Thread(target=self.watch, args=(work,), daemon=True).start()
+            self.handshake(parent, self.owner, deadline, work)
+            while not listeners(deadline):
+                _remaining(deadline)
+                sleep(0.01)
+            self.observe(deadline)
+        except Exception:
+            parent.close()
+            try:
+                self.proc.wait(timeout=min(1.0, _remaining(work + 60)))
+            except subprocess.TimeoutExpired:
+                if self.owner is not None:
+                    self.terminate_group(self.owner, work + 60)
+            raise
 
     def watch(self, work: float) -> None:
         try:
@@ -205,6 +286,7 @@ class Native:
         if owner is None:
             raise ValueError("unregistered")
         self.verify(owner, deadline)
+        image(owner.pid)
         rows = listeners(deadline)
         if not rows:
             return Observation(owner, (), (), 0)
@@ -227,6 +309,7 @@ class Native:
         port = sock.getsockname()[1]
         while True:
             self.verify(owner, deadline)
+            image(owner.pid)
             data = sockets(owner.pid)
             if len(data) == 2 and any(pair[:2] == (PORT, port) for pair in data.values()):
                 require(self.key is not None and data[self.key[0]] == (PORT, 0, self.key[1]))
@@ -260,6 +343,7 @@ class Native:
                 if self.proc.poll() is None:
                     return False
                 self.finished.set()
+                require(self.proc.returncode in (0, 2, -signal.SIGKILL))
                 if self.channel is not None:
                     self.channel.close()
                 listing = command(deadline, "/bin/ps", "-axo", "pgid=")
