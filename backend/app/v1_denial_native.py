@@ -114,7 +114,10 @@ def startup_fds(pid: int) -> None:
 def child() -> None:
     channel = socket.socket(fileno=0)
     require(channel.family == socket.AF_UNIX)
-    q = receive(channel, monotonic() + 2)
+    ready_end = monotonic() + 2
+    channel.settimeout(_remaining(ready_end))
+    channel.sendall(b"R")
+    q = receive(channel, ready_end)
     send(channel, respond(q), q["end"])
     channel.settimeout(_remaining(q["end"]))
     msg, fds, flags, _ = socket.recv_fds(channel, 64, 1)
@@ -163,6 +166,7 @@ def child() -> None:
 
 class Native:
     def __init__(self, generation: str, active: Callable[[], bool]):
+        self.controls: Callable[[str, float], Object] | None = None
         self.profile = b""
         self.module = ""
         self.startup = 0.0
@@ -202,16 +206,34 @@ class Native:
             end=end,
             work=work,
         )
+        controls = self.controls
+        if controls is None:
+            raise ValueError("mandatory controls absent")
+        parent.settimeout(_remaining(end))
+        require(parent.recv(1) == b"R")
+        self.verify(owner, end)
+        image(owner.pid)
+        startup_fds(owner.pid)
+        require(not sockets(owner.pid) and self.active())
+        before = controls("before", end)
         send(parent, q, end)
         reply = receive(parent, end)
         validate(q, reply)
+        after = controls("after", end)
         self.verify(owner, end)
         image(owner.pid)
         startup_fds(owner.pid)
         require(not sockets(owner.pid) and self.active())
         if self.persist is None:
             raise ValueError("no recorder")
-        self.persist(dict(challenge=q, reply=reply, owner_sha256=digest(repr(owner).encode())))
+        self.persist(
+            dict(
+                challenge=q,
+                reply=reply,
+                controls=dict(before=before, after=after, binding=reply["binding"]),
+                owner_sha256=digest(repr(owner).encode()),
+            )
+        )
         self.verify(owner, end)
         require(self.active() and not listeners(end))
         image(owner.pid)

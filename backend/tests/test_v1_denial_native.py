@@ -10,6 +10,7 @@ from app.v1_denial_process import Refused
 def native(monkeypatch):
     monkeypatch.setattr(n, "image", Mock())
     s = n.Native("one", lambda: True)
+    s.controls = Mock(return_value={"binding": "mock"})
     s.owner = n.Owner(222, 222, 901, "one")
     s.proc = Mock(pid=222)
     s.proc.poll.return_value = None
@@ -91,9 +92,9 @@ def test_busy_no_spawn(native, monkeypatch):
 @pytest.mark.parametrize("reason", ["rejected", "revoked", "recorder", "timeout", "parent"])
 def test_blocked_handoff(native, monkeypatch, reason):
     parent = Mock()
-    parent.recv.return_value = b""
+    parent.recv.return_value = b"R"
     monkeypatch.setattr(n, "send", Mock())
-    monkeypatch.setattr(n, "receive", Mock(return_value={}))
+    monkeypatch.setattr(n, "receive", Mock(return_value={"binding": "mock"}))
     monkeypatch.setattr(n, "validate", Mock())
     monkeypatch.setattr(n, "startup_fds", Mock())
     monkeypatch.setattr(n, "socket", Mock())
@@ -156,7 +157,7 @@ def test_commit_before_bind(native, monkeypatch):
 
     sequence = []
     parent = Mock()
-    parent.recv.return_value = b"OK"
+    parent.recv.side_effect = [b"R", b"OK"]
     for name in ("send", "receive", "validate", "startup_fds"):
         monkeypatch.setattr(n, name, Mock())
     monkeypatch.setattr(n, "socket", MagicMock())
@@ -167,7 +168,33 @@ def test_commit_before_bind(native, monkeypatch):
     listener.bind.side_effect = lambda addr: sequence.append(addr)
     listener.getsockname.return_value = n.ADDRESS
     listener.getsockopt.return_value = 0
+    native.controls = lambda phase, end: sequence.append(phase) or {}
+    n.receive.return_value = {"binding": "mock"}
+    n.send.side_effect = lambda *_: sequence.append("challenge")
     n.socket.send_fds.side_effect = lambda *_: sequence.append("transfer") or 32
     native.handshake(parent, native.owner, 130.0, 200.0)
-    assert sequence == ["proof", n.ADDRESS, "transfer"]
+    assert sequence == ["before", "challenge", "after", "proof", n.ADDRESS, "transfer"]
     n.socket.send_fds.assert_called_once()
+
+
+@pytest.mark.parametrize("reason", ["missing", "busy", "late", "after", "marker", "cancelled"])
+def test_gate_failures(native, monkeypatch, reason):
+    parent = Mock()
+    parent.recv.return_value = b"" if reason == "marker" else b"R"
+    for name in ("send", "receive", "validate", "startup_fds", "socket"):
+        monkeypatch.setattr(n, name, Mock())
+    n.sockets.return_value = {}
+    native.persist = Mock()
+    if reason == "missing":
+        native.controls = None
+    if reason == "busy":
+        native.controls.side_effect = ValueError
+    if reason == "after":
+        native.controls.side_effect = [{}, ValueError]
+    if reason == "cancelled":
+        native.active = lambda: False
+    with pytest.raises((ValueError, Refused)):
+        native.handshake(parent, native.owner, 100.0 if reason == "late" else 130.0, 200.0)
+    assert n.send.call_count == int(reason == "after")
+    native.persist.assert_not_called()
+    n.socket.send_fds.assert_not_called()
