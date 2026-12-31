@@ -1,0 +1,5 @@
+#!/bin/sh
+[ "$#" -eq 1 ] || exit 2
+case "$1" in preflight|deny-check|health|stop|fast-stop) ;; *) exit 2 ;; esac
+cd /Users/andrew/BizziV1/v1 || exit 2
+exec /usr/bin/env -i /Users/andrew/BizziV1/v1/runtime/bin/python3.13 -I -S -B -c 'import sys; sys.path[:0]=["/Users/andrew/BizziV1/v1/lib/product","/Users/andrew/BizziV1/v1/lib/site"]; from app.v1ctl import main; sys.exit(main())' "$1"

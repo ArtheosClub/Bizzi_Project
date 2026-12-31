@@ -1,5 +1,6 @@
-"""Denial-only supervisor boundary. Native capabilities belong to a separate release."""
+"""Denial-only supervisor boundary. Only the fixed denial profile is admitted."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from http.client import HTTPConnection
 from time import monotonic
@@ -44,6 +45,7 @@ class Supervisor(Protocol):
     def spawn(self, app: DenialApp, host: str, port: int, deadline: float) -> None: ...
     def registered(self) -> Owner | None: ...
     def observe(self, deadline: float) -> Observation: ...
+    def peer(self, owner: Owner, client: HTTPConnection, deadline: float) -> None: ...
     def deny(self, owner: Owner, deadline: float) -> None: ...
     def drain(self, owner: Owner, deadline: float) -> None: ...
     def terminate_group(self, owner: Owner, deadline: float) -> None: ...
@@ -57,19 +59,32 @@ def _remaining(deadline: float) -> float:
     return left
 
 
-def _probe(path: str, status: int, body: bytes, deadline: float, *, invalid: bool = False) -> None:
-    if path not in ("/health", "/tasks"):
-        raise Refused
-    client = HTTPConnection(HOST, PORT, timeout=min(2.0, _remaining(deadline)))
-    try:
-        headers = {"Authorization": "Bearer invalid"} if invalid else {}
-        client.request("GET", path, headers=headers)
-        response = client.getresponse()
-        if response.status != status or response.read(len(body) + 1) != body:
-            raise Refused
-        _remaining(deadline)
-    finally:
-        client.close()
+NEGATIVE = (
+    "/docs",
+    "/openapi.json",
+    "/redoc",
+    "/debug",
+    "/callback",
+    "/docs/oauth2-redirect",
+    "/tasks/",
+    "/tasks/1",
+    "/tasks/1/runs",
+    "/business-requests",
+    "/bootstrap",
+    "/health/",
+)
+MATRIX = (
+    ("GET", "/health", 200, HEALTH),
+    ("GET", "/tasks", 401, b""),
+    ("GET", "/tasks", 401, b""),
+    *(("GET", path, 404, b"") for path in NEGATIVE),
+    *(
+        (method, path, 404, b"")
+        for path in ("/tasks", "/health")
+        for method in ("HEAD", "OPTIONS", "POST", "DELETE", "PATCH", "PUT")
+    ),
+    ("GET", "/%68ealth", 404, b""),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,17 +92,29 @@ class DenialProcess:
     supervisor: Supervisor
     generation: str
 
+    report: Callable[[int], None]
+    active: Callable[[], bool]
+    original: list[Owner]
+
     def _owned(self, deadline: float, *, serving: bool) -> Owner:
         _remaining(deadline)
         owner = self.supervisor.registered()
         if (
-            type(owner) is not Owner or owner.generation != self.generation
-            or type(owner.pid) is not int or type(owner.birth) is not int
-            or type(owner.group) is not int or owner.pid <= 1 or owner.birth <= 0
+            type(owner) is not Owner
+            or owner.generation != self.generation
+            or type(owner.pid) is not int
+            or type(owner.birth) is not int
+            or type(owner.group) is not int
+            or owner.pid <= 1
+            or owner.birth <= 0
             or owner.group != owner.pid
         ):
             raise Refused
         state = self.supervisor.observe(deadline)
+        if self.original and owner != self.original[0]:
+            raise Refused
+        if not self.original:
+            self.original.append(owner)
         if state.owner != owner:
             raise Refused
         if serving and (
@@ -103,18 +130,42 @@ class DenialProcess:
         self.supervisor.spawn(create_denial_app(), HOST, PORT, deadline)
         self._owned(deadline, serving=True)
 
+    def _probe(self, index: int, deadline: float) -> None:
+        expiry = min(deadline, monotonic() + 2)
+        owner = self._owned(expiry, serving=True)
+        method, path, status, body = MATRIX[index]
+        client = HTTPConnection(HOST, PORT, timeout=_remaining(expiry))
+        try:
+            client.connect()
+            self.supervisor.peer(owner, client, expiry)
+            if client.sock is None:
+                raise Refused
+            client.sock.settimeout(_remaining(expiry))
+            headers = {"Authorization": "Bearer invalid"} if index == 2 else {}
+            client.request(method, path, headers=headers)
+            response = client.getresponse()
+            if (
+                response.status != status
+                or response.getheader("Location") is not None
+                or response.getheader("Content-Length") != str(len(body))
+                or response.getheader("Transfer-Encoding") is not None
+                or response.read(len(body) + 1) != body
+            ):
+                raise Refused
+        finally:
+            client.close()
+        self._owned(expiry, serving=True)
+        _remaining(expiry)
+        self.report(index)
+
     def health(self, deadline: float) -> None:
-        owner = self._owned(deadline, serving=True)
-        _probe("/health", 200, HEALTH, deadline)
-        if self._owned(deadline, serving=True) != owner:
-            raise Refused
+        self._probe(0, deadline)
 
     def check_denials(self, deadline: float) -> None:
-        owner = self._owned(deadline, serving=True)
-        for invalid in (False, True):
-            _probe("/tasks", 401, b"", deadline, invalid=invalid)
-            if self._owned(deadline, serving=True) != owner:
+        for index in range(1, len(MATRIX)):
+            if not self.active():
                 raise Refused
+            self._probe(index, deadline)
 
     def stop(self, deadline: float, *, fast: bool) -> None:
         _remaining(deadline)

@@ -20,6 +20,8 @@ def _request(app, path, method="GET", headers=(), raw=None):
                      "raw_path": path.encode() if raw is None else raw,
                      "headers": headers}, receive, send))
     start, body = sent
+    assert dict(start["headers"])[b"cache-control"] == b"no-store"
+    assert b"location" not in dict(start["headers"])
     return start["status"], body["body"]
 
 
@@ -64,3 +66,11 @@ def test_no_aliases_or_extra_routes(monkeypatch):
     monkeypatch.setattr(denial, "ROUTES", denial.ROUTES + (("GET", "/extra"),))
     with pytest.raises(RuntimeError):
         denial.create_denial_app()
+
+def test_wire_matrix_matches_surface():
+    from app.v1_denial_process import MATRIX
+
+    assert len(MATRIX) == 28
+    for i, (method, path, status, body) in enumerate(MATRIX):
+        headers = [(b"authorization", b"Bearer invalid")] if i == 2 else ()
+        assert _request(denial.create_denial_app(), path, method, headers) == (status, body)
