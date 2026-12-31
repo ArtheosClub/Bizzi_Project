@@ -1,0 +1,110 @@
+{
+  "schema": "p6-recipe-v1",
+  "mode": "denial",
+  "platform": "darwin-arm64",
+  "python": "3.13.14",
+  "abi": "cp313",
+  "flags": [
+    "-I",
+    "-S",
+    "-B"
+  ],
+  "root": "/Users/andrew/BizziV1/v1",
+  "interpreter": "runtime/bin/python3.13",
+  "site": "lib/site",
+  "verbs": [
+    "preflight",
+    "deny-check",
+    "health",
+    "stop",
+    "fast-stop"
+  ],
+  "routes": [
+    [
+      "GET",
+      "/health"
+    ],
+    [
+      "GET",
+      "/tasks"
+    ]
+  ],
+  "address": "127.0.0.1",
+  "port": 8765,
+  "files": [
+    {
+      "source": "bin/v1ctl",
+      "destination": "bin/v1ctl",
+      "mode": "0555",
+      "sha256": "d5dad0423e25fa2bf190b48f751047137172384a799b9f2f5383ca2f9bb73a70"
+    },
+    {
+      "source": "app/__init__.py",
+      "destination": "lib/product/app/__init__.py",
+      "mode": "0444",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "source": "app/v1ctl.py",
+      "destination": "lib/product/app/v1ctl.py",
+      "mode": "0444",
+      "sha256": "bb2ac17b8cf4ac1844a9a8c7bc215d753c63efc1bf5b4f37a6ceb00939008b45"
+    },
+    {
+      "source": "app/v1_denial.py",
+      "destination": "lib/product/app/v1_denial.py",
+      "mode": "0444",
+      "sha256": "d8ab880ef577a41051fa02b95013b0840098dbf910398a5754020ce20f684aa3"
+    },
+    {
+      "source": "app/v1_denial_process.py",
+      "destination": "lib/product/app/v1_denial_process.py",
+      "mode": "0444",
+      "sha256": "7cfb7e67c46b941b0d9c22d5fe260b5eb13300fbf58e1af4649477a6f51c3898"
+    },
+    {
+      "source": "app/v1_denial_authority.py",
+      "destination": "lib/product/app/v1_denial_authority.py",
+      "mode": "0444",
+      "sha256": "07998ecf1b7cb566c265f4f52854ba31ea2146d7f05b42a502773567a584c025"
+    },
+    {
+      "source": "app/v1_denial_evidence.py",
+      "destination": "lib/product/app/v1_denial_evidence.py",
+      "mode": "0444",
+      "sha256": "a708e33e0b6eb4d465aacda53bfc7096da01bdeaf7a93fbc081aaef9d345663c"
+    },
+    {
+      "source": "app/v1_denial_native.py",
+      "destination": "lib/product/app/v1_denial_native.py",
+      "mode": "0444",
+      "sha256": "644df49b840d8333b7c61aa8e0fc70226d41973d4dd5693b057411d695c13c9b"
+    }
+  ],
+  "wheels": [
+    {
+      "archive": "anyio-4.14.2-py3-none-any.whl",
+      "sha256": "9f505dda5ac9f0c8309b5e8bd445a8c2bf7246f3ce950121e45ea15bc41d1494"
+    },
+    {
+      "archive": "click-8.4.2-py3-none-any.whl",
+      "sha256": "e6f9f66136c816745b9d65817da91d61d957fb16e02e4dcd0552553c5a197b76"
+    },
+    {
+      "archive": "h11-0.16.0-py3-none-any.whl",
+      "sha256": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86"
+    },
+    {
+      "archive": "idna-3.18-py3-none-any.whl",
+      "sha256": "7f952cbe720b688055e3f87de14f5c3e5fdaa8bc3928985c4077ca689de849a2"
+    },
+    {
+      "archive": "starlette-1.3.1-py3-none-any.whl",
+      "sha256": "c7372aae11c3c3f26a42df7bd626cec2f47d03483d261d369516a615a53714c6"
+    },
+    {
+      "archive": "uvicorn-0.51.0-py3-none-any.whl",
+      "sha256": "5d38af6cd620f2ae3849fb44fd4879e0890aa1febe8d47eb355fb45d93fe6a5b"
+    }
+  ]
+}

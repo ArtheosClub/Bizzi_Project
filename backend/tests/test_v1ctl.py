@@ -30,7 +30,7 @@ def rig(monkeypatch):
     supervisor.spawn.side_effect = spawn
     supervisor.drain.side_effect = close
     supervisor.terminate_group.side_effect = close
-    auth = Mock()
+    auth = Mock(t0=100.0)
     auth.inspect.side_effect = lambda verb: ctl.Seal(
         "generation", verb, 300.0, **{k: True for k in list(ctl.Seal.__dataclass_fields__)[3:]}
     )
@@ -43,10 +43,17 @@ def rig(monkeypatch):
     client = http.return_value
 
     def request(method, path, headers):
-        assert method == "GET"
+        assert (method, path) in {(m, p) for m, p, _, _ in proc.MATRIX}
         response = client.getresponse.return_value
-        response.status = 200 if path == "/health" else 401
-        response.read.return_value = proc.HEALTH if path == "/health" else b""
+        response.status = (
+            (200 if path == "/health" else 401)
+            if method == "GET" and path in ("/tasks", "/health")
+            else 404
+        )
+        response.read.return_value = proc.HEALTH if response.status == 200 else b""
+        response.getheader.side_effect = lambda k: (
+            str(len(response.read.return_value)) if k == "Content-Length" else None
+        )
 
     client.request.side_effect = request
     return auth, supervisor, client, clock
@@ -68,7 +75,9 @@ def test_single_denial_attempt(rig):
     auth.consume_attempt.assert_not_called()
     supervisor.spawn.assert_not_called()
     assert ctl._execute(("deny-check",), auth) == 0
-    assert client.request.call_count == client.close.call_count == 3
+    assert client.request.call_count == client.close.call_count == 28
+    assert [c.args for c in client.request.call_args_list] == [(m, p) for m, p, _, _ in proc.MATRIX]
+    assert [i for i, c in enumerate(client.request.call_args_list) if c.kwargs["headers"]] == [2]
     supervisor.deny.assert_called_once()
     supervisor.drain.assert_called_once()
     supervisor.terminate_group.assert_not_called()
@@ -87,10 +96,14 @@ def test_missing_proof(rig, field):
     auth.consume_attempt.assert_not_called()
 
 
-@pytest.mark.parametrize("change", [
-    {"sessions": 1}, {"listeners": (("0.0.0.0", 8765),)},
-    {"routes": proc.SURFACE + (("GET", "/docs"),)},
-])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"sessions": 1},
+        {"listeners": (("0.0.0.0", 8765),)},
+        {"routes": proc.SURFACE + (("GET", "/docs"),)},
+    ],
+)
 def test_bad_launch_still_closes(rig, change):
     auth, supervisor, _, _ = rig
     supervisor.observe.return_value = replace(supervisor.observe.return_value, **change)
@@ -156,3 +169,42 @@ def test_health_and_independent_shutdown(rig):
     supervisor.deny.assert_called_once()
     auth.record.return_value = False
     assert ctl._execute(("preflight",), auth) == 2
+
+
+@pytest.mark.parametrize(
+    ("verb", "moment"), [("stop", 265.0), ("fast-stop", 280.0), ("deny-check", 145.0)]
+)
+def test_one_ceiling(rig, verb, moment):
+    auth, supervisor, _, clock = rig
+    clock.return_value = moment
+    assert ctl._execute((verb,), auth) == 2
+    supervisor.spawn.assert_not_called()
+    supervisor.terminate_group.assert_not_called()
+
+
+def test_main_fixed_factory(rig, monkeypatch):
+    from contextlib import nullcontext
+
+    from app import v1_denial_authority as source
+
+    auth, _, _, _ = rig
+    monkeypatch.setattr(ctl.sys, "argv", ["v1ctl", "preflight"])
+    assert ctl.main() == 2
+    monkeypatch.setattr(source, "installed", lambda verb: nullcontext(auth))
+    assert ctl.main() == 0
+    monkeypatch.setattr(ctl.sys, "argv", ["v1ctl", "live"])
+    assert ctl.main() == 2
+
+
+def test_writer_failure_after_spawn(rig):
+    auth, supervisor, _, _ = rig
+    auth.probe.side_effect = OSError
+    assert ctl._execute(("deny-check",), auth) == 2
+    supervisor.terminate_group.assert_called_once()
+
+
+def test_reject_foreign_peer_before_bytes(rig):
+    auth, supervisor, client, _ = rig
+    supervisor.peer.side_effect = ValueError
+    assert ctl._execute(("deny-check",), auth) == 2
+    client.request.assert_not_called()
