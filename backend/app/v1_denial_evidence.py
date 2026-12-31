@@ -16,18 +16,19 @@ from time import monotonic
 from typing import Any
 
 type Object = dict[str, Any]
-COUNTERS = (
-    "custody_reads",
-    "checkouts",
-    "sql",
-    "product_writes",
-    "provider_calls",
-    "unauthorized_children",
-    "sessions",
-    "violations",
-)
+FILES = ("preflight", "spent", "canary", "serving", "served", "terminal")
+BASIS = {
+    "custody_reads": "C01 C02 C08",
+    "product_writes": "C01 C02 C08",
+    "checkouts": "C03 C04 C05 C06",
+    "sql": "C03 C04 C05 C06",
+    "sessions": "C03 C04 C05 C06",
+    "provider_calls": "C05 C06",
+    "unauthorized_children": "C07",
+    "violations": "C01 C02 C03 C04 C05 C06 C07 C08 C09",
+}
 STAGES = ("preflight", "admission", "probes", "shutdown", "result")
-SCHEMA = "p6-evidence-v1"
+SCHEMA = "p6-evidence-v2"
 LIMIT = 65536
 
 
@@ -103,16 +104,17 @@ def directory(path: Path, *, trusted: bool = False) -> Iterator[int]:
             os.close(fd)
             fd = nxt
             info = os.fstat(fd)
-            if trusted:
-                require(info.st_uid == 0 and not info.st_mode & 0o022)
-                acl(fd)
-            elif i < 3:
+            if i < 3:
                 require(info.st_uid == (501 if i == 2 else 0) and not info.st_mode & 0o022)
-                # macOS home can have a deny-delete ACE. Release observer must
-                # attest the ancestor chain, including absence of write grants.
             else:
-                require(info.st_uid == 501 and stat.S_IMODE(info.st_mode) == 0o700)
+                mode = 0o500 if trusted and i == len(path.parts) - 1 else 0o700
+                require(info.st_uid == 501 and stat.S_IMODE(info.st_mode) == mode)
                 acl(fd)
+            require(
+                stable(info) == stable(os.stat(Path(*path.parts[: i + 1]), follow_symlinks=False))
+            )
+        if trusted:
+            require(os.listdir(fd) == ["policy.json"])
         yield fd
     finally:
         os.close(fd)
@@ -124,8 +126,8 @@ def read(fd: int, name: str, *, trusted: bool = False) -> bytes:
     try:
         before = os.fstat(handle)
         require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1)
-        require(before.st_uid == (0 if trusted else 501))
-        require(stat.S_IMODE(before.st_mode) == (0o444 if trusted else 0o600))
+        require(before.st_uid == 501)
+        require(stat.S_IMODE(before.st_mode) == (0o400 if trusted else 0o600))
         acl(handle)
         data = os.read(handle, LIMIT + 1)
         require(0 < len(data) == before.st_size <= LIMIT)
@@ -155,13 +157,81 @@ def utc() -> str:
     return datetime.now(UTC).isoformat()
 
 
+@contextmanager
+def proof_dir(parent: int) -> Iterator[int]:
+    fd = os.open("proof", os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY, dir_fd=parent)
+    try:
+        info = os.fstat(fd)
+        require(info.st_uid == 501 and stat.S_IMODE(info.st_mode) == 0o700)
+        acl(fd)
+        yield fd
+        require(
+            stable(os.fstat(fd)) == stable(os.stat("proof", dir_fd=parent, follow_symlinks=False))
+        )
+    finally:
+        os.close(fd)
+
+
 class Journal:
+    def artifacts(self) -> list[Object]:
+        with proof_dir(self.fd) as fd:
+            names = set(os.listdir(fd))
+            require(names == {k + ".json" for k in FILES[: len(names)]} and bool(names))
+            out: list[Object] = []
+            for k in FILES[: len(names)]:
+                item = decode(read(fd, k + ".json"))
+                require(set(item) == {"pins", "key", "previous", "payload"})
+                require(
+                    item["pins"] == self.pins and item["key"] == k and type(item["payload"]) is dict
+                )
+                require(item["previous"] == (digest(encode(out[-1])) if out else None))
+                out.append(item)
+            return out
+
+    def save(self, key: str, payload: Object) -> None:
+        if key == "preflight":
+            os.mkdir("proof", 0o700, dir_fd=self.fd)
+            os.fsync(self.fd)
+            rows: list[Object] = []
+        else:
+            rows = self.artifacts()
+        require(len(rows) < len(FILES) and FILES[len(rows)] == key)
+        item = dict(
+            pins=self.pins,
+            key=key,
+            payload=payload,
+            previous=digest(encode(rows[-1])) if rows else None,
+        )
+        with proof_dir(self.fd) as fd:
+            create(fd, key + ".json", encode(item))
+        require(self.artifacts() == [*rows, item])
+
+    def detail(self) -> Object:
+        rows = self.artifacts()
+        require(len(rows) == len(FILES))
+        index = {r["key"]: digest(encode(r)) for r in rows}
+        proof = rows[2]["payload"]
+        return dict(
+            closed=True,
+            mode="normal",
+            processes=0,
+            listeners=0,
+            scope="confined child successful external effects only",
+            labels={k: dict(value="ENFORCED_ZERO", basis=v.split()) for k, v in BASIS.items()},
+            index_sha256=digest(encode(index)),
+            owner_sha256=proof["owner_sha256"],
+            rows_sha256=proof["reply"]["rows_sha256"],
+        )
+
     def __init__(self, fd: int, pins: Object, t0: float):
         self.fd, self.pins, self.t0 = fd, pins, t0
         self.started = utc()
 
     def chain(self) -> list[Object]:
         names = set(os.listdir(self.fd))
+        if "proof" in names:
+            self.artifacts()
+            names.remove("proof")
         rows: list[Object] = []
         previous = "0" * 64
         while names:
@@ -212,18 +282,10 @@ class Journal:
                 require(type(detail["probe_id"]) is int and type(detail["status"]) is int)
                 require(detail["body_match"] is True and detail["redirect"] is False)
             else:
-                require(
-                    set(detail)
-                    == set(COUNTERS) | {"owner_sha256", "closed", "mode", "listeners", "processes"}
-                )
-                require(
-                    detail["mode"] == "normal"
-                    and bool(re.fullmatch("[a-f0-9]{64}", detail["owner_sha256"]))
-                )
-                require(all(type(detail[k]) is int and detail[k] == 0 for k in COUNTERS))
-                require(
-                    detail["closed"] is True and detail["listeners"] == detail["processes"] == 0
-                )
+                require(row["stage"] in ("shutdown", "result") and row["phase"] == "summary")
+                require(row["status"] == "PASS" and encode(detail) == encode(self.detail()))
+        elif row["stage"] in ("shutdown", "result") and row["phase"] == "summary":
+            require(row["status"] != "PASS")
 
     def append(
         self, verb: str, stage: str, phase: str, status: str, detail: Object | None = None

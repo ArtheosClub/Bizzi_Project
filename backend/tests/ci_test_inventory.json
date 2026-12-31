@@ -69,6 +69,7 @@
     "tests/test_v1_launcher.py",
     "tests/test_v1_denial.py",
     "tests/test_v1_denial_authority.py",
+    "tests/test_v1_denial_enforcement.py",
     "tests/test_v1_denial_native.py",
     "tests/test_v1ctl.py",
     "tests/test_v1_migration_operator.py",
