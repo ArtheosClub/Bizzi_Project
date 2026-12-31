@@ -1,9 +1,13 @@
 """Synchronous controller measurements. No worker, network clock or fallback."""
 
+import ipaddress
+import json
 import os
 import plistlib
 import re
+import socket
 import stat
+import unicodedata
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from hashlib import sha256
@@ -116,17 +120,59 @@ def release(g: Data, end: float, cmd: Command, acl: Callable[[int], None]) -> Re
     return Release(profile, module, build)
 
 
+SNTP_ID = "sntp-n1-t5-time.apple.com"
+PORTS = (5432, 5433, 5436, 5437, 8765, 18765)
+
+
+def valid_hash(value: object) -> bool:
+    return type(value) is str and bool(re.fullmatch("[0-9a-f]{64}", value))
+
+
+def parse_sntp(stdout: bytes, stderr: bytes, status: int) -> tuple[str, int, str]:
+    """Pure RC check of a captured response. Never invokes an executable."""
+    ensure(type(status) is int and status == 0 and stderr == b"" and 0 < len(stdout) <= 512)
+    match = re.fullmatch(
+        rb"[ \t]*([+-])([0-9]+)\.([0-9]{6})[ \t]+\+/-[ \t]+([0-9]+\.[0-9]{6})"
+        rb"[ \t]+time\.apple\.com[ \t]+([0-9a-fA-F.:]+)\n",
+        stdout,
+    )
+    if not match:
+        raise ValueError("invalid SNTP output")
+    ipaddress.ip_address(match[5].decode("ascii"))
+    us = int(match[2]) * 1000000 + int(match[3])
+    ensure(us <= 1000000)
+    return sha256(stdout).hexdigest(), -us if match[1] == b"-" else us, match[4].decode("ascii")
+
+
 @dataclass(frozen=True)
 class Reference:
-    utc_ms: int
-    monotonic_ns: int
-    uncertainty_ms: int
+    stdout_sha256: str
+    offset_us: int
 
 
-def reference() -> Reference:
-    # No authenticated offline time source is qualified under this code grant.
-    # A wall-clock echo, local sidecar or NTP enabled flag cannot establish offset.
-    raise ValueError("independent clock qualification required")
+def reference(g: Data) -> Reference:
+    """One external precheck authenticated by the RC policy ticket."""
+    b = g["b4"]
+    ensure(type(b) is dict and set(b) == {"version", "t1", "p1", "n1"})
+    ensure(b["version"] == "B4-v1")
+    t = b["t1"]
+    ensure(
+        type(t) is dict
+        and set(t)
+        == {"method", "automatic", "command", "observed_utc", "stdout_sha256", "offset_us"}
+    )
+    ensure(t["method"] == "T1" and t["automatic"] is True and t["command"] == SNTP_ID)
+    ensure(valid_hash(t["stdout_sha256"]))
+    ensure(type(t["offset_us"]) is int and abs(t["offset_us"]) <= 1000000)
+    path = b["p1"]
+    ensure(type(path) is dict and set(path) == {"method", "path_classes_sha256"})
+    ensure(path["method"] == "P1" and valid_hash(path["path_classes_sha256"]))
+    net = b["n1"]
+    ensure(type(net) is dict and set(net) == {"method", "db_a_stopped", "restart_excluded"})
+    ensure(
+        net["method"] == "N1" and net["db_a_stopped"] is True and net["restart_excluded"] is True
+    )
+    return Reference(t["stdout_sha256"], t["offset_us"])
 
 
 def fixtures(acl: Callable[[int], None]) -> str:
@@ -166,9 +212,139 @@ def fixtures(acl: Callable[[int], None]) -> str:
     raise ValueError("fixture name already present")
 
 
-def controls() -> None:
-    # Actual-path policy query, inert DAC fixtures, port isolation and R2 are mandatory.
-    raise ValueError("native controls not qualified")
+def path_classes(profile: bytes, custody: list[Data], product: list[Data]) -> str:
+    """Offline RC predicate on supplied strings only, including reviewed aliases."""
+    ensure(sha256(profile).hexdigest() == PROFILE_PIN)
+    # This extractor is valid only for the reviewed, byte-pinned S01-S08 profile.
+    text = profile.decode("ascii")
+    ensure(text.startswith("(version 1)\n(deny default)\n"))
+    selectors = re.findall(r'\((literal|subpath) "([^"]+)"\)', text)
+    ensure(len(selectors) == 23)
+
+    def parts(value: str) -> tuple[str, ...]:
+        ensure(type(value) is str and value.startswith("/") and "\x00" not in value)
+        if value == "/":
+            return ()
+        result = tuple(unicodedata.normalize("NFD", value).casefold().split("/")[1:])
+        ensure(not set(result) & {"", ".", ".."})
+        return result
+
+    seen = set()
+    for entries in (custody, product):
+        ensure(type(entries) is list and bool(entries))
+        previous = ""
+        for item in entries:
+            ensure(type(item) is dict and set(item) == {"kind", "path"})
+            path = item["path"]
+            key = parts(path)
+            ensure(item["kind"] in ("file", "subtree") and path > previous and key not in seen)
+            seen.add(key)
+            previous = path
+            for kind, allowed in selectors:
+                target = parts(allowed)
+                ensure(key != target)
+                if kind == "subpath":
+                    ensure(key[: len(target)] != target)
+                if item["kind"] == "subtree":
+                    ensure(target[: len(key)] != key)
+    data = dict(version="P1", profile_sha256=PROFILE_PIN, custody=custody, product=product)
+    return sha256(
+        (json.dumps(data, sort_keys=True, separators=(",", ":")) + "\n").encode()
+    ).hexdigest()
+
+
+def survey(raw: str) -> None:
+    """Darwin numeric TCP table. Neither a partial view nor an unknown format is free."""
+    ensure(raw.endswith("\n") and len(raw) < 4_000_000)
+    title, header, *rows = raw.splitlines()
+    ensure(title.strip() == "Active Internet connections (including servers)")
+    ensure(header.split() == "Proto Recv-Q Send-Q Local Address Foreign Address (state)".split())
+    families: set[str] = set()
+    for line in rows:
+        proto, rx, tx, local, foreign, state = line.split()
+        ensure(proto in ("tcp4", "tcp6", "tcp46") and rx.isdecimal() and tx.isdecimal())
+        families.update(proto[3:])
+        ensure(
+            state
+            in {
+                "LISTEN",
+                "CLOSED",
+                "SYN_SENT",
+                "SYN_RCVD",
+                "ESTABLISHED",
+                "CLOSE_WAIT",
+                "FIN_WAIT_1",
+                "CLOSING",
+                "LAST_ACK",
+                "FIN_WAIT_2",
+                "TIME_WAIT",
+            }
+        )
+        for endpoint in (local, foreign):
+            host, sep, port = endpoint.rpartition(".")
+            ensure(bool(sep) and (port == "*" or (port.isdecimal() and int(port) <= 65535)))
+            if host != "*":
+                address = ipaddress.ip_address(host)
+                ensure(str(address.version) in proto[3:])
+        number = local.rsplit(".", 1)[1]
+        ensure(number.isdecimal() and int(number) > 0)
+        ensure(int(number) != 18765 and (state != "LISTEN" or int(number) not in PORTS))
+    ensure(families == {"4", "6"})
+
+
+def vacancy() -> None:
+    """Hold both binds simultaneously, then release both before the challenge."""
+    with (
+        socket.socket(socket.AF_INET, socket.SOCK_STREAM) as v4,
+        socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as v6,
+    ):
+        v6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        ensure(v6.getsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY) == 1)
+        for sock, family, host in ((v4, socket.AF_INET, "127.0.0.1"), (v6, socket.AF_INET6, "::1")):
+            ensure(sock.family == family and not sock.get_inheritable())
+            for option in (socket.SO_REUSEADDR, socket.SO_REUSEPORT):
+                ensure(sock.getsockopt(socket.SOL_SOCKET, option) == 0)
+            sock.bind((host, 18765))
+            ensure(sock.getsockname()[:2] == (host, 18765))
+
+
+def controls(g: Data, live: Release, end: float, cmd: Command, phase: str = "passive") -> Data:
+    reference(g)
+    ensure(sha256(live.profile).hexdigest() == PROFILE_PIN == g["profile_sha256"])
+    ensure(phase in ("passive", "before", "after"))
+    start = monotonic_ns()
+    ensure(start < end * 1e9)
+    if phase != "passive":
+        vacancy()
+    survey(cmd(end, "/usr/sbin/netstat", "-an", "-p", "tcp"))
+    finish = monotonic_ns()
+    ensure(start <= finish < end * 1e9)
+    return dict(
+        phase=phase,
+        start_ns=start,
+        end_ns=finish,
+        ports=list(PORTS),
+        families=[4, 6],
+        listeners="clear",
+        dual_bind=phase != "passive",
+    )
+
+
+def check_controls(row: Data, phase: str, lower: int, end: float) -> int:
+    ensure(type(row) is dict)
+    start, finish = row["start_ns"], row["end_ns"]
+    ensure(type(start) is int and type(finish) is int and lower <= start <= finish < end * 1e9)
+    expected = dict(
+        phase=phase,
+        start_ns=start,
+        end_ns=finish,
+        ports=list(PORTS),
+        families=[4, 6],
+        listeners="clear",
+        dual_bind=True,
+    )
+    ensure(json.dumps(row, sort_keys=True) == json.dumps(expected, sort_keys=True))
+    return int(finish)
 
 
 def uptime() -> int:
@@ -185,8 +361,8 @@ class Sample:
     spent_sha256: str | None
     sample_monotonic_ns: int
     utc_ms: int
-    offset_ms: int
-    uncertainty_ms: int
+    precheck_offset_us: int
+    precheck_sha256: str
     awake: bool
     processes: int
     listeners: int
@@ -201,15 +377,15 @@ def validate(s: Sample, now: int, wall: int) -> None:
     for n in (
         s.sample_monotonic_ns,
         s.utc_ms,
-        s.offset_ms,
-        s.uncertainty_ms,
+        s.precheck_offset_us,
         s.processes,
         s.listeners,
         s.sleep_ns,
     ):
         ensure(type(n) is int)
-    ensure(0 <= now - s.sample_monotonic_ns < 2_000_000_000 and 0 <= wall - s.utc_ms < 2000)
-    ensure(s.uncertainty_ms >= 0 and abs(s.offset_ms) + s.uncertainty_ms <= 500)
+    ensure(0 <= s.sample_monotonic_ns <= now and s.utc_ms > 0)
+    ensure(abs((wall - s.utc_ms) * 1000000 - (now - s.sample_monotonic_ns)) < 1000000000)
+    ensure(valid_hash(s.precheck_sha256) and abs(s.precheck_offset_us) <= 1000000)
     ensure(s.awake is True and s.processes in (0, 1) and s.listeners in (0, 1))
 
 
@@ -222,7 +398,7 @@ def measure(
     cmd: Command,
     listeners: int,
 ) -> Sample:
-    ref = reference()
+    ref = reference(g)
     assertions = cmd(end, "/usr/bin/pmset", "-g", "assertions")
     awake = bool(re.search(r"(?m)^\s*PreventSystemSleep\s+1\s*$", assertions))
     listing = cmd(end, "/bin/ps", "-axo", "pid=,command=").splitlines()
@@ -234,8 +410,6 @@ def measure(
     ]
     now = monotonic_ns()
     wall = time_ns() // 1000000
-    ensure(0 <= now - ref.monotonic_ns < 2_000_000_000)
-    offset = wall - ref.utc_ms - (now - ref.monotonic_ns) // 1000000
     sample = Sample(
         g["generation"],
         g["boot_id"],
@@ -244,8 +418,8 @@ def measure(
         spent,
         now,
         wall,
-        offset,
-        ref.uncertainty_ms,
+        ref.offset_us,
+        ref.stdout_sha256,
         awake,
         len(children),
         listeners,

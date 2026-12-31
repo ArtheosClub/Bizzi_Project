@@ -76,7 +76,7 @@ def authenticate(policy: bytes, raw: bytes) -> Object:
         set(envelope) == {"release", "grant_sha256"} and digest(raw) == envelope["grant_sha256"]
     )
     release = envelope["release"]
-    fields = {*DIGESTS, *NAMES, "commit", "tree", "revocation_generation", "proof_mode"}
+    fields = {"b4", *DIGESTS, *NAMES, "commit", "tree", "revocation_generation", "proof_mode"}
     require(type(release) is dict and set(release) == fields)
     for k in DIGESTS + ("commit", "tree"):
         require(
@@ -92,6 +92,8 @@ def authenticate(policy: bytes, raw: bytes) -> Object:
     require(release["evidence_schema_sha256"] == digest(SCHEMA.encode()))
     require(release["proof_mode"] == "enforcement-s" and release["canary_spec_sha256"] == SPEC)
     require(release["profile_sha256"] == rec.PROFILE_PIN)
+    rec.reference(release)
+    epoch(release["b4"]["t1"]["observed_utc"])
     grant = decode(raw)
     expected = dict(FIXED, **release, policy_sha256=digest(encode(release)))
     require(
@@ -99,6 +101,8 @@ def authenticate(policy: bytes, raw: bytes) -> Object:
         == set(expected) | {"valid_from_utc", "latest_start_utc", "valid_until_utc", "rights"}
     )
     require(encode({k: grant[k] for k in expected}) == encode(expected))
+    for k in ("valid_from_utc", "latest_start_utc", "valid_until_utc"):
+        require(grant[k].endswith(":00Z"))
     start = epoch(grant["valid_from_utc"])
     end = epoch(grant["valid_until_utc"])
     require(start <= epoch(grant["latest_start_utc"]) <= end - 180 and end - start <= 900)
@@ -110,6 +114,7 @@ def authenticate(policy: bytes, raw: bytes) -> Object:
             and r["verb"] == verb
             and r["generation"] == grant["generation"]
         )
+        require(r["from"].endswith(":00Z") and r["until"].endswith(":00Z"))
         require(start <= epoch(r["from"]) < epoch(r["until"]) <= end)
     return grant
 
@@ -188,6 +193,9 @@ class Provider:
             self.t0, self.wall = clock["t0"], clock["wall"]
             require(type(self.t0) is float and type(self.wall) is float)
             require(encode(clock) == encode(self.state()))
+        require(epoch(g["b4"]["t1"]["observed_utc"]) < self.wall)
+        self.precheck = rec.reference(g)
+        self.native.controls = self.controls
         self.live = rec.release(g, self.t0 + 180, command, acl)
         self.native.profile = self.live.profile
         self.native.module = self.live.module
@@ -198,6 +206,7 @@ class Provider:
             evidence,
             dict(
                 grant_sha256=self.pin,
+                controls_sha256=digest(encode(g["b4"])),
                 generation=self.generation,
                 attempt_id=g["attempt_id"],
                 release_id=g["release_id"],
@@ -215,7 +224,7 @@ class Provider:
         if verb == "preflight":
             require(not self.journal.chain() and set(os.listdir(control)) == {"grant.json"})
             require("proof" not in os.listdir(evidence))
-            rec.controls()
+            self.controls("passive", self.t0 + 15)
             self.inspect(verb)
             create(control, "clock.json", encode(self.state()))
         elif verb == "deny-check":
@@ -223,10 +232,20 @@ class Provider:
             transcript(rows, preflight=True)
             require(len(self.journal.artifacts()) == 1)
             self.verify_samples()
-            rec.controls()
+            self.controls("passive", self.t0 + 45)
             require(rows[-1]["stage"] == "preflight" and rows[-1]["status"] == "PASS")
         else:
             require(read(control, "spent.json") == encode(self.state()))
+
+    def controls(self, phase: str, end: float) -> Object:
+        if phase != "passive":
+            require(self.spent and self.verb == "deny-check" and not self.cancelled)
+        result = rec.controls(self.grant, self.live, end, command, phase)
+        require(
+            not self.cancelled
+            and not set(os.listdir(self.control)) & {"stop.json", "fast-stop.json"}
+        )
+        return result
 
     def state(self) -> Object:
         return dict(
@@ -270,6 +289,7 @@ class Provider:
             require(rows[0][0] == self.native.owner.pid)
         sample = rec.measure(self.grant, self.live, clock, spent, end, command, len(rows))
         rec.validate(sample, int(monotonic() * 1e9), int(time() * 1000))
+        self.check_time(sample)
         if self.sleep_base is None:
             self.sleep_base = sample.sleep_ns
         require(abs(sample.sleep_ns - self.sleep_base) < 1_000_000_000)
@@ -282,6 +302,12 @@ class Provider:
             )
         return sample
 
+    def check_time(self, s: rec.Sample) -> None:
+        require(s.precheck_sha256 == self.precheck.stdout_sha256)
+        require(s.precheck_offset_us == self.precheck.offset_us)
+        elapsed = s.sample_monotonic_ns / 1e9 - self.t0
+        require(elapsed >= 0 and abs(s.utc_ms / 1000 - self.wall - elapsed) < 1)
+
     def persist(self, proof: Object) -> None:
         require(self.proof is None and self.spent and self.active(self.generation))
         require(monotonic() < proof["challenge"]["end"])
@@ -289,6 +315,7 @@ class Provider:
         require(proof["owner_sha256"] == digest(repr(self.native.owner).encode()))
         sample = self.facts()
         require(sample.processes == 1 and not sample.listeners)
+        require(proof["controls"]["after"]["end_ns"] <= sample.sample_monotonic_ns)
         self.journal.save("canary", dict(proof, sample=sample.data()))
         self.proof = proof
         self.verify_samples()
@@ -301,6 +328,13 @@ class Provider:
         require(q["generation"] == self.generation and q["profile"] == self.grant["profile_sha256"])
         require(q["module"] == self.live.module and self.t0 < q["end"] <= self.t0 + 45)
         require(q["work"] <= self.t0 + 120)
+        checks = proof["controls"]
+        require(
+            set(checks) == {"before", "after", "binding"}
+            and checks["binding"] == proof["reply"]["binding"]
+        )
+        lower = rec.check_controls(checks["before"], "before", int(self.t0 * 1e9), q["end"])
+        rec.check_controls(checks["after"], "after", lower, q["end"])
 
     def verify_samples(self) -> None:
         last = int(self.t0 * 1e9)
@@ -309,7 +343,9 @@ class Provider:
         for i, row in enumerate(self.journal.artifacts()):
             payload = row["payload"]
             if i == 2:
-                require(set(payload) == {"challenge", "reply", "owner_sha256", "sample"})
+                require(
+                    set(payload) == {"challenge", "reply", "owner_sha256", "sample", "controls"}
+                )
                 self.check_reply(payload)
                 if self.verb == "deny-check":
                     require(payload == dict(self.proof or {}, sample=payload["sample"]))
@@ -317,10 +353,13 @@ class Provider:
                 require(set(payload) == {"sample"})
             s = rec.Sample(**payload["sample"])
             rec.validate(s, s.sample_monotonic_ns, s.utc_ms)
+            self.check_time(s)
             require(s.generation == self.generation and s.boot_id == self.grant["boot_id"])
             require(s.build == self.live.build and s.profile_sha256 == self.grant["profile_sha256"])
             require(s.clock_sha256 == state and s.spent_sha256 == (state if i else None))
             if i == 2:
+                require(last <= payload["controls"]["before"]["start_ns"])
+                require(payload["controls"]["after"]["end_ns"] <= s.sample_monotonic_ns)
                 require(s.sample_monotonic_ns < payload["challenge"]["end"] * 1e9)
             require(last <= s.sample_monotonic_ns <= int(monotonic() * 1e9))
             last = s.sample_monotonic_ns
@@ -399,6 +438,7 @@ class Provider:
     def consume_attempt(self, generation: str) -> bool:
         require(generation == self.generation and self.verb == "deny-check")
         self.inspect("deny-check")
+        self.controls("passive", self.t0 + 45)
         require(monotonic() < self.t0 + 45)
         create(self.control, "spent.json", encode(self.state()))
         self.spent = True
@@ -454,7 +494,7 @@ class Provider:
             return False
         if verb == "preflight":
             require("proof" not in os.listdir(self.journal.fd))
-            rec.controls()
+            self.controls("passive", self.t0 + 15)
             self.inspect(verb)
             require(monotonic() < self.t0 + 15)
             self.journal.save("preflight", dict(sample=self.facts().data()))

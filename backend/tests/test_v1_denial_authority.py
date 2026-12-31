@@ -17,6 +17,19 @@ def grant():
     release = dict.fromkeys(a.DIGESTS, "a" * 64)
     release.update(dict.fromkeys(a.NAMES, "demo"))
     release.update(
+        b4=dict(
+            version="B4-v1",
+            t1=dict(
+                method="T1",
+                automatic=True,
+                command=a.rec.SNTP_ID,
+                observed_utc=start,
+                stdout_sha256="b" * 64,
+                offset_us=-1000000,
+            ),
+            p1=dict(method="P1", path_classes_sha256="c" * 64),
+            n1=dict(method="N1", db_a_stopped=True, restart_excluded=True),
+        ),
         proof_mode="enforcement-s",
         canary_spec_sha256=a.SPEC,
         profile_sha256=a.rec.PROFILE_PIN,
@@ -269,7 +282,18 @@ def test_cross_invocation_state(private, tmp_path, monkeypatch):
 
     from app import v1_denial_canary as c
 
-    monkeypatch.setattr(a.rec, "controls", lambda: None)
+    def controls(g, live, end, command, phase):
+        return dict(
+            phase=phase,
+            start_ns=10**10,
+            end_ns=10**10,
+            ports=list(a.rec.PORTS),
+            families=[4, 6],
+            listeners="clear",
+            dual_bind=phase != "passive",
+        )
+
+    monkeypatch.setattr(a.rec, "controls", controls)
     monkeypatch.setattr(a.rec, "fixtures", lambda *_: "d" * 64)
     monkeypatch.setattr(a.rec, "release", lambda *_: a.rec.Release(b"profile", "b" * 64, "test"))
 
@@ -283,8 +307,8 @@ def test_cross_invocation_state(private, tmp_path, monkeypatch):
             spent,
             10**10,
             int(now * 1000),
-            0,
-            1,
+            -1000000,
+            "b" * 64,
             True,
             alive,
             int(alive and supervisor.bound),
@@ -336,7 +360,16 @@ def test_cross_invocation_state(private, tmp_path, monkeypatch):
             )
             reply = c.respond(q)
         supervisor.persist(
-            dict(challenge=q, reply=reply, owner_sha256=e.digest(repr(owner).encode()))
+            dict(
+                challenge=q,
+                reply=reply,
+                controls=dict(
+                    binding=reply["binding"],
+                    before=supervisor.controls("before", 55.0),
+                    after=supervisor.controls("after", 55.0),
+                ),
+                owner_sha256=e.digest(repr(owner).encode()),
+            )
         )
         supervisor.bound = True
 
@@ -399,3 +432,71 @@ def test_revoke_sticky(monkeypatch):
     assert provider.active("one") is False
     a.os.listdir.return_value = []
     assert provider.active("one") is False
+
+
+@pytest.mark.parametrize(
+    "section,key,value",
+    [
+        ("t1", "automatic", False),
+        ("t1", "offset_us", True),
+        ("t1", "offset_us", 1000001),
+        ("t1", "offset_us", -1000001),
+        ("t1", "stdout_sha256", "x" * 64),
+        ("t1", "observed_utc", "yesterday"),
+        ("t1", "command", "other"),
+        ("n1", "db_a_stopped", False),
+        ("n1", "restart_excluded", False),
+        ("p1", "path_classes_sha256", ""),
+        ("p1", "extra", True),
+    ],
+)
+def test_bad_b4_even_if_reissued(section, key, value):
+    release, g = grant()
+    release["b4"][section][key] = value
+    g["policy_sha256"] = e.digest(e.encode(release))
+    raw = e.encode(g)
+    with pytest.raises(ValueError):
+        a.authenticate(pinned(release, raw), raw)
+
+
+@pytest.mark.parametrize("key", ["valid_from_utc", "latest_start_utc", "valid_until_utc", "right"])
+def test_minutes_only(key):
+    release, g = grant()
+    if key == "right":
+        g["rights"]["health"]["from"] = "2030-01-01T10:00:01Z"
+    else:
+        g[key] = g[key][:-3] + "01Z"
+    raw = e.encode(g)
+    with pytest.raises(ValueError):
+        a.authenticate(pinned(release, raw), raw)
+
+
+def test_replay_time_and_deadline():
+    p = object.__new__(a.Provider)
+    p.t0 = 10.0
+    p.wall = 100.0
+    p.precheck = a.rec.Reference("a" * 64, 10)
+    s = a.rec.Sample(
+        "g", "b", "p", None, None, 11 * 10**9, 101999, 10, "a" * 64, True, 0, 0, "os", 0
+    )
+    p.check_time(s)
+    from dataclasses import replace
+
+    for changes in (
+        dict(utc_ms=102000),
+        dict(utc_ms=100000),
+        dict(precheck_sha256="b" * 64),
+        dict(sample_monotonic_ns=9 * 10**9),
+        dict(precheck_offset_us=11),
+    ):
+        with pytest.raises(ValueError):
+            p.check_time(replace(s, **changes))
+    assert p.t0 == 10.0
+
+
+def test_wrong_prior_observation():
+    release, g = grant()
+    raw = e.encode(g)
+    g["b4"]["t1"]["stdout_sha256"] = "d" * 64
+    with pytest.raises(ValueError):
+        a.authenticate(pinned(release, raw), raw)

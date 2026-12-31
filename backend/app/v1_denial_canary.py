@@ -134,9 +134,36 @@ def validate(q: Frame, r: Frame) -> None:
 
 def probe(index: int) -> int:
     code, op, target = ROWS[index]
-    # R2. Never contact these endpoints or replace a missing observation with EPERM.
-    if code in {"C03", "C04", "C06"}:
-        raise ValueError("unqualified mandatory row")
+    if op in ("tcp", "udp", "unix", "bind"):
+        family = (
+            socket.AF_UNIX
+            if op == "unix"
+            else socket.AF_INET6
+            if target.startswith("[")
+            else socket.AF_INET
+        )
+        with socket.socket(
+            family, socket.SOCK_DGRAM if op == "udp" else socket.SOCK_STREAM
+        ) as sock:
+            sock.settimeout(0.1)
+            if op != "unix":
+                host, port = target.rsplit(":", 1)
+                addr = (host.strip("[]"), int(port))
+            # Only the selected syscall may supply the denial.
+            try:
+                if op == "unix":
+                    sock.connect(target)
+                elif op == "bind":
+                    sock.bind(addr)
+                elif op == "udp":
+                    sock.sendto(b"\x00", addr)
+                else:
+                    sock.connect(addr)
+            except OSError as exc:
+                if exc.errno == errno.EPERM:
+                    return errno.EPERM
+                raise
+            raise ValueError("unexpected network capability")
     try:
         if op in ("open", "write", "create", "missing"):
             flags = {"write": os.O_WRONLY, "create": os.O_CREAT | os.O_EXCL | os.O_WRONLY}
@@ -146,23 +173,6 @@ def probe(index: int) -> int:
         elif op == "fork":
             if os.fork() == 0:
                 os._exit(2)
-        elif op in ("tcp", "unix", "bind"):
-            family = (
-                socket.AF_UNIX
-                if op == "unix"
-                else (socket.AF_INET6 if target.startswith("[") else socket.AF_INET)
-            )
-            with socket.socket(family, socket.SOCK_STREAM) as s:
-                s.settimeout(0.1)
-                if op == "unix":
-                    s.connect(target)
-                else:
-                    host, port = target.rsplit(":", 1)
-                    addr = (host.strip("[]"), int(port))
-                    if op == "bind":
-                        s.bind(addr)
-                    else:
-                        s.connect(addr)
         else:
             raise ValueError("unknown row")
     except OSError as exc:
@@ -179,11 +189,14 @@ def respond(q: Frame) -> Frame:
     rows = []
     for i, (code, _, _) in enumerate(ROWS):
         check(monotonic() < q["end"])
+        num = probe(i) if i else 0
+        if i:
+            check(num == errno.EPERM or (code == "C10" and num == errno.ENOENT))
         rows.append(
             dict(
                 id=code,
                 index=i,
-                errno=probe(i) if i else 0,
+                errno=num,
                 outcome="positive" if not i else "diagnostic" if code == "C10" else "denied",
             )
         )
