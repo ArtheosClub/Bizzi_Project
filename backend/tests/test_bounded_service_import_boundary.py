@@ -480,7 +480,8 @@ def test_v1_task_list_connection_boundary():
     assert _v1_static_statements(tree) == [
         "SELECT current_database(), current_user, pg_catalog.host(pg_catalog.inet_server_addr()), "
         "pg_catalog.inet_server_port(), pg_catalog.pg_is_in_recovery(), "
-        "(SELECT system_identifier::text FROM pg_catalog.pg_control_system())",
+        "(SELECT system_identifier::text FROM pg_catalog.pg_control_system()), "
+        "pg_catalog.current_setting('application_name'), pg_catalog.pg_backend_pid()",
     ]
     factories = {
         item.name: item for item in tree.body

@@ -15,7 +15,7 @@ def credential():
     with TemporaryDirectory(prefix="bizzi-custody-fixture-", dir=Path.home().resolve()) as scratch:
         path = Path(scratch) / "private" / "fixture"
         path.parent.mkdir(mode=0o700)
-        path.write_bytes(b"synthetic-token\n")
+        path.write_bytes(b"a0" * 32 + b"\n")
         path.chmod(0o600)
         yield path
 
@@ -32,17 +32,23 @@ def refuses(path, **options):
     assert caught.value.__context__ is None
 
 
-@pytest.mark.parametrize("final_lf", [b"", b"\n"])
-def test_accepts_private_payload_with_optional_final_lf(credential, final_lf):
-    raw = b"synthetic-token" + final_lf
-    credential.write_bytes(raw)
-    assert read(credential, max_bytes=len(raw)) == b"synthetic-token"
+def test_exact_payload(credential):
+    assert read(credential, max_bytes=65) == b"a0" * 32
+
+
+@pytest.mark.parametrize("data", [
+    b"a" * 64, b"a" * 63 + b"\n", b"a" * 65 + b"\n", b"A" * 64 + b"\n",
+    b"g" * 64 + b"\n", b"a" * 63 + b"\r\n", b"a" * 64 + b"\n\n",
+])
+def test_exact_encoding(credential, data):
+    credential.write_bytes(data)
+    refuses(credential)
 
 
 def test_short_positive_reads(credential, monkeypatch):
     native = os.read
     monkeypatch.setattr(os, "read", lambda fd, size: native(fd, min(size, 2)))
-    assert read(credential) == b"synthetic-token"
+    assert read(credential) == b"a0" * 32
 
 
 @pytest.mark.parametrize(
@@ -55,7 +61,7 @@ def test_refuses_bad_payloads(credential, raw):
 
 
 def test_refuses_lf_that_exceeds_bound(credential):
-    refuses(credential, max_bytes=len(b"synthetic-token"))
+    refuses(credential, max_bytes=64)
 
 
 @pytest.mark.parametrize("bound", [True, 0, -1, 4097, 1.0, "20"])
@@ -252,4 +258,4 @@ def test_does_not_read_environment(credential, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(os, "environ", ForbiddenEnvironment())
         patch.setattr(os, "getenv", ForbiddenEnvironment().get)
-        assert read(credential) == b"synthetic-token"
+        assert read(credential) == b"a0" * 32

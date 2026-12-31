@@ -39,10 +39,9 @@ def _read_file(fd: int, before: os.stat_result) -> bytes:
         data.extend(chunk)
     if os.read(fd, 1) or _file_observation(os.fstat(fd)) != _file_observation(before):
         raise ProductCustodyError()
-    payload = bytes(data).removesuffix(b"\n")
-    if not payload or any(byte < 0x21 or byte > 0x7E for byte in payload):
+    if len(data) != 65 or data[-1] != 10 or any(c not in b"0123456789abcdef" for c in data[:-1]):
         raise ProductCustodyError()
-    return payload
+    return bytes(data[:-1])
 
 
 def _read_fixture(parts: list[str], expected_uid: int, max_bytes: int) -> bytes:
@@ -70,7 +69,7 @@ def _read_fixture(parts: list[str], expected_uid: int, max_bytes: int) -> bytes:
             or before.st_uid != expected_uid
             or stat.S_IMODE(before.st_mode) != 0o600
             or before.st_nlink != 1
-            or not 1 <= before.st_size <= max_bytes
+            or not 65 == before.st_size <= max_bytes
         ):
             raise ProductCustodyError()
         return _read_file(fd, before)
