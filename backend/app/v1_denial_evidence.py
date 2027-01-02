@@ -1,6 +1,7 @@
 """Private descriptor-relative P6 state and hash-linked immutable events."""
 
 import ctypes
+import errno
 import fcntl
 import json
 import os
@@ -61,23 +62,29 @@ def decode(raw: bytes) -> Object:
 def acl(fd: int) -> None:
     if sys.platform != "darwin":
         raise ValueError("Darwin required")
-    lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+    lib = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+    lib.acl_get_fd_np.argtypes = [ctypes.c_int, ctypes.c_int]
     lib.acl_get_fd_np.restype = ctypes.c_void_p
+    lib.acl_to_text.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ssize_t)]
+    lib.acl_to_text.restype = ctypes.c_void_p
+    lib.acl_free.argtypes = [ctypes.c_void_p]
+    lib.acl_free.restype = ctypes.c_int
+    ctypes.set_errno(0)
     ptr = lib.acl_get_fd_np(fd, 0x100)  # ACL_TYPE_EXTENDED
+    error = ctypes.get_errno()
     if not ptr:
-        raise ValueError("unavailable ACL")
+        require(error == errno.ENOENT)
+        return
     handle = ctypes.c_void_p(ptr)
     try:
-        # Only an empty ACL is admissible on private objects.
-        lib.acl_to_text.restype = ctypes.c_void_p
         text = lib.acl_to_text(handle, None)
         require(bool(text))
         try:
             require(ctypes.string_at(text).strip() in (b"", b"!#acl 1"))
         finally:
-            lib.acl_free(ctypes.c_void_p(text))
+            require(lib.acl_free(ctypes.c_void_p(text)) == 0)
     finally:
-        lib.acl_free(handle)
+        require(lib.acl_free(handle) == 0)
 
 
 def stable(info: os.stat_result) -> tuple[int, ...]:

@@ -1,5 +1,6 @@
 """Synthetic controls only. Never invoke Seatbelt, a probe, or a real service."""
 
+import ctypes
 import errno
 import json
 import struct
@@ -300,74 +301,135 @@ def test_profile_classes():
         r.path_classes(profile, [], product)
 
 
-TABLE = (
-    "Active Internet connections (including servers)\n"
-    "Proto Recv-Q Send-Q Local Address Foreign Address (state)\n"
-    "tcp4 0 0 127.0.0.1.7777 *.* LISTEN\n"
-    "tcp6 0 0 ::1.7777 *.* LISTEN\n"
-)
+LSOF = "p42\nf3u\nn127.0.0.1:7777\nf4\nn[::1]:7777\np43\nf9r\nn*:7777\n"
 
 
-@pytest.mark.parametrize(
-    "proto,addr",
-    [("tcp4", "127.0.0.1"), ("tcp6", "::1"), ("tcp46", "*"), ("tcp6", "::ffff:127.0.0.1")],
-)
+def pcb(port=7777, flags=1, state=1, protocol=6, family=2, length=472):
+    row = bytearray(472)
+    struct.pack_into("<I", row, 0, length)
+    struct.pack_into(">HH", row, 20, 18765, port)  # foreign port is irrelevant
+    row[96] = flags
+    struct.pack_into("<ii", row, 176, protocol, family)
+    struct.pack_into("<I", row, 252, 501)
+    struct.pack_into("<i", row, 292, state)
+    return bytes(row)
+
+
+def table(*rows, count=None):
+    header = struct.pack("<IIQQ", 24, len(rows) if count is None else count, 10, 11)
+    return header + b"".join(rows) + header
+
+
+@pytest.mark.parametrize("flags,family", [(1, 2), (2, 30), (3, 30)])
 @pytest.mark.parametrize("port", [5432, 5433, 5436, 5437, 8765, 18765])
-def test_busy(proto, addr, port):
+def test_busy(flags, family, port):
     with pytest.raises(ValueError):
-        r.survey(TABLE + f"{proto} 0 0 {addr}.{port} *.* LISTEN\n")
+        r.survey(table(pcb(flags=3), pcb(port, flags, family=family)), {7777})
+    with pytest.raises(ValueError):
+        r._listeners(f"p1\nf2\nn*:{port}\n")
 
 
-def test_table_integrity():
-    r.survey(TABLE)
-    for bad in (
-        "",
-        TABLE.rstrip(),
-        TABLE.split("tcp6")[0],
-        TABLE + "changed\n",
-        TABLE.replace("tcp6", "udp6"),
-        TABLE + "tcp4 0 0 *.18765 *.* CLOSED\n",
-    ):
-        with pytest.raises(ValueError):
-            r.survey(bad)
+@pytest.mark.parametrize("n,total", [(47, 49), (40, 44), (2, 2)])
+def test_filtered_table(n, total):
+    rows = [pcb(), pcb(flags=2, family=30)] + [pcb(5432, state=4)] * (n - 2)
+    raw = table(*rows, count=total)
+    assert len(raw) == {47: 22232, 40: 18928, 2: 992}[n]
+    r.survey(raw, r._listeners(LSOF))
+    with pytest.raises(ValueError):
+        r.survey(raw, {7777, 8888})
 
 
-@pytest.mark.parametrize("fail", ["ipv4", "ipv6", "reuse", "none"])
-def test_dual_close(monkeypatch, fail):
-    managers = [MagicMock(), MagicMock()]
-    monkeypatch.setattr(r.socket, "socket", Mock(side_effect=managers))
-    for i, manager in enumerate(managers):
+def bind_doubles(monkeypatch, fail=None, index=0):
+    events = []
+    managers = []
+    monkeypatch.setattr(r, "monotonic_ns", lambda: 10**9)
+    for i in range(12):
+        manager = MagicMock()
         sock = manager.__enter__.return_value
-        sock.family = (r.socket.AF_INET, r.socket.AF_INET6)[i]
+        sock.family = (r.socket.AF_INET, r.socket.AF_INET6)[i % 2]
         sock.get_inheritable.return_value = False
-        sock.getsockopt.side_effect = lambda level, opt: int(
-            level == r.socket.IPPROTO_IPV6 or fail == "reuse"
-        )
-        sock.getsockname.return_value = (("127.0.0.1", "::1")[i], 18765)
-        if fail == ("ipv4", "ipv6")[i]:
-            sock.bind.side_effect = OSError
-    if fail == "none":
-        r.vacancy()
-    else:
-        with pytest.raises((OSError, ValueError)):
-            r.vacancy()
-    for manager in managers:
+        sock.getsockopt.side_effect = lambda level, opt: int(level == r.socket.IPPROTO_IPV6)
+        sock.getsockname.side_effect = lambda s=sock: s.bind.call_args.args[0]
+        sock.bind.side_effect = lambda addr: events.append(addr)
+        manager.__exit__.side_effect = lambda *args, n=i: events.append(n)
+        if i == index:
+            if fail == "bind":
+                sock.bind.side_effect = OSError(errno.EADDRINUSE, "busy")
+            elif fail == "option":
+                sock.getsockopt.side_effect = OSError
+            elif fail == "reuse":
+                sock.getsockopt.side_effect = lambda *_: 1
+            elif fail == "address":
+                sock.getsockname.side_effect = lambda: ("*", 1)
+            elif fail == "close":
+                manager.__exit__.side_effect = OSError
+            elif fail == "v6":
+                sock.getsockopt.side_effect = lambda *_: 0
+            elif fail == "inheritable":
+                sock.get_inheritable.return_value = True
+        managers.append(manager)
+    monkeypatch.setattr(r.socket, "socket", Mock(side_effect=managers))
+    return events, managers
+
+
+@pytest.mark.parametrize("index", range(12))
+@pytest.mark.parametrize("fail", ["bind", "option", "reuse", "address", "close", "inheritable"])
+def test_dual_close(monkeypatch, index, fail):
+    _, managers = bind_doubles(monkeypatch, fail, index)
+    with pytest.raises((OSError, ValueError)):
+        r.vacancy(2.0)
+    opened = 2 * (1 + index // 2)
+    assert r.socket.socket.call_count == opened
+    for manager in managers[:opened]:
         manager.__exit__.assert_called_once()
 
 
 def test_passive_then_busy(monkeypatch):
     profile = (Path(__file__).parents[1] / r.PROFILE).read_bytes()
-    live = r.Release(profile, "x", "os")
-    cmd = Mock(side_effect=[TABLE, TABLE.replace("7777", "5436")])
+    live = r.Release(profile, "x", "26C91")
+    cmd = Mock(return_value=LSOF)
     monkeypatch.setattr(r, "reference", Mock())
-    monkeypatch.setattr(r, "vacancy", Mock())
-    monkeypatch.setattr(r, "monotonic_ns", lambda: 10**9)
+    monkeypatch.setattr(r, "_tcp_snapshot", Mock(return_value=table(pcb(flags=3))))
     g = dict(profile_sha256=r.PROFILE_PIN)
-    r.controls(g, live, 2.0, cmd)
-    r.vacancy.assert_not_called()
+    events, _ = bind_doubles(monkeypatch)
+    assert r.controls(g, live, 2.0, cmd)["dual_bind"] is False
+    assert cmd.call_count == r._tcp_snapshot.call_count == 1
+    r.socket.socket.assert_not_called()
+
+    def record_order(label, log, calls, value):
+        def observe(*args):
+            log.append((label, len(calls)))
+            return value
+
+        return observe
+
+    for phase in ("before", "after"):
+        events, managers = bind_doubles(monkeypatch)
+        observed = []
+        cmd.side_effect = record_order("lsof", observed, events, LSOF)
+        r._tcp_snapshot.side_effect = record_order("kernel", observed, events, table(pcb(flags=3)))
+        result = r.controls(g, live, 2.0, cmd, phase)
+        assert r.check_controls(result, phase, 0, 2.0) == 10**9
+        assert observed == [("lsof", 24), ("kernel", 24)]
+        assert events == [
+            event
+            for i, port in enumerate((5432, 5433, 5436, 5437, 8765, 18765))
+            for event in (("127.0.0.1", port), ("::1", port), 2 * i + 1, 2 * i)
+        ]
+        for i, manager in enumerate(managers):
+            sock = manager.__enter__.return_value
+            sock.listen.assert_not_called()
+            sock.connect.assert_not_called()
+            if i % 2:
+                sock.setsockopt.assert_called_once_with(
+                    r.socket.IPPROTO_IPV6, r.socket.IPV6_V6ONLY, 1
+                )
+    bind_doubles(monkeypatch)
+    r._tcp_snapshot.side_effect = None
+    r._tcp_snapshot.return_value = table(pcb(flags=3), pcb(5436))
     with pytest.raises(ValueError):
         r.controls(g, live, 2.0, cmd, "before")
-    r.vacancy.assert_called_once()
+    assert cmd.call_args.args[1:] == ("/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpfn")
 
 
 def test_network_evidence_replay():
@@ -395,15 +457,55 @@ def test_network_evidence_replay():
             r.check_controls(dict(row, **changes), "before", 1, 1.0)
 
 
-def test_table_unknown_columns():
+def test_table_integrity():
+    good = table(pcb(flags=3))
     for malformed in (
-        TABLE.replace("(state)", "(state) extra"),
-        TABLE.replace("LISTEN", "LISTEN changed"),
-        TABLE.replace("tcp6", "tcp4"),
-        TABLE.replace("7777", "70000"),
+        b"",
+        good[:-1],
+        good + b"x",
+        good[:-1] + b"\x01",
+        table(count=1),
+        table(pcb(flags=3), count=0),
+        table(pcb(), pcb(flags=2), count=1),
+        table(pcb(flags=3, length=0)),
+        table(pcb(flags=3, length=471)),
+        table(pcb()),
+        table(pcb(flags=3), pcb(flags=4)),
+        table(pcb(flags=3, state=11)),
+        table(pcb(flags=3, protocol=17)),
+        table(pcb(flags=3, family=1)),
+        table(pcb(flags=3), pcb(18765, state=0)),
+        table(pcb(0, flags=3)),
+        table(pcb(0x611E, flags=3)),
     ):
         with pytest.raises(ValueError):
-            r.survey(malformed)
+            r.survey(malformed, {7777})
+    with pytest.raises(ValueError):
+        r.survey(good, set())
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        LSOF.rstrip(),
+        LSOF + "p2\n",
+        "p1\np2\nf1\nn*:7\n",
+        "f1\nn*:7\n",
+        "p1\nn*:7\n",
+        "p1\nf2\nf3\nn*:7\n",
+        LSOF + "?\n",
+        LSOF + "f9\n",
+        LSOF.replace("*:", "bad:"),
+        LSOF.replace("::1", "::1%en0->peer"),
+        LSOF.replace("*:", "127.0.0.1:7->*:"),
+        LSOF.replace("7777", "65536"),
+        LSOF.replace("7777", "0"),
+    ],
+)
+def test_incomplete_lsof(bad):
+    with pytest.raises(ValueError):
+        r._listeners(bad)
 
 
 def test_deny_on_close_error(monkeypatch):
@@ -415,3 +517,169 @@ def test_deny_on_close_error(monkeypatch):
     context.return_value.__exit__.side_effect = OSError(errno.EPERM, "close")
     with pytest.raises(PermissionError, match="close"):
         c.probe(4)
+
+
+def test_vacancy_partial_creation_and_v6(monkeypatch):
+    _, managers = bind_doubles(monkeypatch, "v6", 1)
+    with pytest.raises(ValueError):
+        r.vacancy(2.0)
+    managers[0].__exit__.assert_called_once()
+    managers[1].__exit__.assert_called_once()
+    _, managers = bind_doubles(monkeypatch)
+    r.socket.socket.side_effect = [managers[0], OSError()]
+    with pytest.raises(OSError):
+        r.vacancy(2.0)
+    managers[0].__exit__.assert_called_once()
+
+
+def test_limits_during_survey(monkeypatch):
+    monkeypatch.setattr(r, "reference", Mock())
+    monkeypatch.setattr(r, "monotonic_ns", lambda: 10**9)
+    profile = (Path(__file__).parents[1] / r.PROFILE).read_bytes()
+    live = r.Release(profile, "x", "26C91")
+    g = dict(profile_sha256=r.PROFILE_PIN)
+    cmd = Mock(return_value=LSOF)
+
+    def slow():
+        monkeypatch.setattr(r, "monotonic_ns", lambda: 2 * 10**9)
+        return table(pcb(flags=3))
+
+    monkeypatch.setattr(r, "_tcp_snapshot", slow)
+    with pytest.raises(ValueError):
+        r.controls(g, live, 5.0, cmd)
+    assert cmd.call_args.args[0] == 2.0
+
+
+@pytest.mark.parametrize("rc,size", [(1, 520), (0, 0), (0, 4000000), (0, 520)])
+def test_kernel_read(monkeypatch, rc, size):
+    lib = Mock()
+
+    def read(name, buf, length, new, n):
+        assert name == b"net.inet.tcp.pcblist64" and new is None and n == 0
+        raw = table(pcb(flags=3))
+        buf[: len(raw)] = raw
+        ctypes.cast(length, ctypes.POINTER(ctypes.c_size_t))[0] = size
+        return rc
+
+    lib.sysctlbyname.side_effect = read
+    monkeypatch.setattr(r, "sys", Mock(platform="darwin"))
+    monkeypatch.setattr(r, "os", Mock())
+    r.os.uname.return_value.machine = "arm64"
+    r.os.getuid.return_value = r.os.geteuid.return_value = 501
+    monkeypatch.setattr(ctypes, "CDLL", Mock(return_value=lib))
+    if rc or size != 520:
+        with pytest.raises(ValueError):
+            r._tcp_snapshot()
+    else:
+        assert r._tcp_snapshot() == table(pcb(flags=3))
+    lib.sysctlbyname.assert_called_once()
+
+
+@pytest.mark.parametrize("error", [0, errno.ENOENT, errno.EPERM, errno.EBADF])
+def test_acl_null(monkeypatch, error):
+    lib = Mock()
+
+    def get(fd, kind):
+        assert (fd, kind, ctypes.get_errno()) == (7, 0x100, 0)
+        ctypes.set_errno(error)
+        return None
+
+    lib.acl_get_fd_np.side_effect = get
+    monkeypatch.setattr(e, "sys", Mock(platform="darwin"))
+    monkeypatch.setattr(ctypes, "CDLL", Mock(return_value=lib))
+    previous = ctypes.set_errno(errno.ENOENT)
+    try:
+        if error == errno.ENOENT:
+            e.acl(7)
+        else:
+            with pytest.raises(ValueError):
+                e.acl(7)
+    finally:
+        ctypes.set_errno(previous)
+    lib.acl_free.assert_not_called()
+    lib.acl_to_text.assert_not_called()
+
+
+@pytest.mark.parametrize("value", [b"", b"!#acl 1\n", b"entry", None, b"free error"])
+def test_acl_handles(monkeypatch, value):
+    lib = Mock()
+    lib.acl_get_fd_np.return_value = 12
+    lib.acl_to_text.return_value = 34 if value is not None else None
+    lib.acl_free.side_effect = [1 if value == b"free error" else 0, 0]
+    monkeypatch.setattr(e, "sys", Mock(platform="darwin"))
+    monkeypatch.setattr(ctypes, "CDLL", Mock(return_value=lib))
+    monkeypatch.setattr(ctypes, "string_at", Mock(return_value=value))
+    if value in (b"", b"!#acl 1\n"):
+        e.acl(7)
+    else:
+        with pytest.raises(ValueError):
+            e.acl(7)
+    assert [a.args[0].value for a in lib.acl_free.call_args_list] == (
+        [12] if value is None else [34, 12]
+    )
+    monkeypatch.setattr(e, "sys", Mock(platform="linux"))
+    with pytest.raises(ValueError):
+        e.acl(7)
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "valid",
+        "missing",
+        "extra",
+        "device",
+        "node",
+        "mount",
+        "uuid",
+        "mismatch",
+        "moved",
+        "otherfs",
+        "timeout",
+        "plist",
+    ],
+)
+def test_volume_identity(monkeypatch, case):
+    root = Mock()
+    info = Mock(st_dev=3, st_uid=501, st_mode=0o40700, st_ino=10)
+    root.lstat.side_effect = [info, Mock(st_ino=11, st_dev=3) if case == "moved" else info]
+    root.parent.lstat.return_value = info
+    monkeypatch.setattr(r, "ROOT", root)
+    mount = Mock()
+    mount.lstat.return_value = Mock(st_dev=4 if case == "otherfs" else 3, st_mode=0o40700)
+    monkeypatch.setattr(r, "Path", Mock(return_value=mount))
+    monkeypatch.setattr(r, "inventory", Mock(return_value=(b"profile", "module")))
+    dev = "/dev/disk3s5"
+    point = "/System/Volumes/Data Store"
+    volume = "00000000-1111-2222-3333-444444444444"
+    df = f"Filesystem 512-blocks Used Available Capacity Mounted on\n{dev} 9 2 7 22% {point}\n"
+    df = {"missing": "", "extra": df + "extra\n", "device": df.replace(dev, "foo")}.get(case, df)
+    meta = dict(DeviceNode=dev, MountPoint=point, VolumeUUID=volume)
+    if case in ("node", "mount", "uuid"):
+        meta[{"node": "DeviceNode", "mount": "MountPoint", "uuid": "VolumeUUID"}[case]] = "bad"
+    replies = {
+        ("/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"): "boot",
+        ("/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"): '"IOPlatformUUID" = "id"',
+        ("/bin/df", "-P", str(root)): df,
+        ("/usr/sbin/diskutil", "info", "-plist", dev): (
+            "bad" if case == "plist" else r.plistlib.dumps(meta).decode()
+        ),
+        ("/usr/bin/sw_vers", "-buildVersion"): "26C91",
+    }
+
+    def cmd(end, *args):
+        assert end == 12
+        if case == "timeout" and args[0] == "/usr/sbin/diskutil":
+            raise TimeoutError
+        return replies[args]
+
+    g = dict(
+        boot_id="boot",
+        host_id=r.sha256(b"id").hexdigest(),
+        volume_id="different" if case == "mismatch" else volume,
+    )
+    if case == "valid":
+        assert r.release(g, 12, cmd, Mock()).build == "26C91"
+    else:
+        with pytest.raises((ValueError, TimeoutError, r.plistlib.InvalidFileException)):
+            r.release(g, 12, cmd, Mock())
