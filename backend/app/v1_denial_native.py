@@ -31,7 +31,7 @@ BOOT = (
 ADDRESS = (HOST, PORT)
 
 
-def command(deadline: float, *args: str) -> str:
+def command(deadline: float, *args: str, closure: bool = False) -> str:
     run = subprocess.run(
         args,
         timeout=min(1.0, _remaining(deadline)),
@@ -39,10 +39,13 @@ def command(deadline: float, *args: str) -> str:
         env={},
         stdin=subprocess.DEVNULL,
         capture_output=True,
-        text=True,
+        text=not closure,
     )
     require(not run.stderr)
-    return run.stdout
+    if closure:
+        require(0 < len(run.stdout) <= 4_000_000)
+        return bytes(run.stdout).decode("ascii")
+    return str(run.stdout)
 
 
 def listeners(deadline: float) -> list[tuple[int, int, str]]:
@@ -368,6 +371,28 @@ class Native:
                 require(self.proc.returncode in (0, 2, -signal.SIGKILL))
                 if self.channel is not None:
                     self.channel.close()
-                listing = command(deadline, "/bin/ps", "-axo", "pgid=")
-                require(str(self.proc.pid) not in listing.split())
-            return not listeners(deadline)
+                # A successful but empty process listing cannot prove closure.
+                child = self.proc.pid
+                witness = (os.getpid(), os.getppid(), os.getpgrp())
+                require(child > 0 and witness[0] > 0 and witness[2] > 0)
+                listing = command(deadline, "/bin/ps", "-axo", "pid=,ppid=,pgid=", closure=True)
+                require(listing.endswith("\n"))
+                seen: set[int] = set()
+                for line in listing[:-1].split("\n"):
+                    require(0 < len(line) <= 128)
+                    fields = [f for f in line.replace("\t", " ").split(" ") if f]
+                    require(
+                        len(fields) == 3 and all(len(f) <= 10 and f.isdecimal() for f in fields)
+                    )
+                    pid, parent, group = map(int, fields)
+                    require(max(pid, parent, group) <= 2_147_483_647 and pid not in seen)
+                    seen.add(pid)
+                    require(child not in (pid, parent, group))
+                    if pid == witness[0]:
+                        require((pid, parent, group) == witness)
+                require(witness[0] in seen and witness == (os.getpid(), os.getppid(), os.getpgrp()))
+                _remaining(deadline)
+            vacant = not listeners(deadline)
+            if self.proc is not None:
+                _remaining(deadline)
+            return vacant

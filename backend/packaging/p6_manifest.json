@@ -78,7 +78,7 @@
       "source": "app/v1_denial_native.py",
       "destination": "lib/product/app/v1_denial_native.py",
       "mode": "0444",
-      "sha256": "d468d911364185b48c82e6d800937e73eab0f8680bb2036d98eb7ce63b357592"
+      "sha256": "90c7e4a656be8039696bfd40fc10bba5865e4a2df19cd3202e8cfdb7c10f2522"
     },
     {
       "source": "app/v1_denial_recorder.py",

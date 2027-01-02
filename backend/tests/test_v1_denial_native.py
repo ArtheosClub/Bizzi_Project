@@ -198,3 +198,185 @@ def test_gate_failures(native, monkeypatch, reason):
     assert n.send.call_count == int(reason == "after")
     native.persist.assert_not_called()
     n.socket.send_fds.assert_not_called()
+
+
+_WITNESS = b"101 9 10\n"
+_PS = ("/bin/ps", "-axo", "pid=,ppid=,pgid=")
+
+
+@pytest.fixture
+def closure(native, monkeypatch):
+    native.proc.poll.return_value = native.proc.returncode = 0
+    controller = Mock(kill=n.os.kill)
+    controller.getpid.return_value = 101
+    controller.getppid.return_value = 9
+    controller.getpgrp.return_value = 10
+    monkeypatch.setattr(n, "os", controller)
+    run = Mock(return_value=Mock(stdout=_WITNESS, stderr=b""))
+    monkeypatch.setattr(n, "subprocess", Mock(wraps=n.subprocess, run=run, DEVNULL=-3))
+    n.listeners.return_value = []
+    yield run
+    controller.kill.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("code", "table"),
+    [
+        (0, _WITNESS + b"1222 9 10\n"),
+        (2, b"0 0 0\n\t101  9\t10 \n102 101 10\n"),
+        (-n.signal.SIGKILL, b"1 0 1\n2147483647 1 1\n" + _WITNESS),
+    ],
+)
+def test_closure_witness(native, closure, code, table):
+    native.proc.poll.return_value = native.proc.returncode = code
+
+    def capture(*args, **kwargs):
+        native.channel.close.assert_called_once()
+        return Mock(stdout=table, stderr=b"")
+
+    closure.side_effect = capture
+    assert native.closed(100.5) is True
+    closure.assert_called_once_with(
+        _PS, timeout=0.5, check=True, env={}, stdin=-3, capture_output=True, text=False
+    )
+    n.listeners.assert_called_once_with(100.5)
+    for read in (n.os.getpid, n.os.getppid, n.os.getpgrp):
+        assert read.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        b"",
+        b"   \t",
+        b" \t\n",
+        b"\n" + _WITNESS,
+        _WITNESS + b"\n",
+        _WITNESS.rstrip(),
+        _WITNESS.replace(b"\n", b"\r\n"),
+        _WITNESS + b"4 5\r6\n",
+        _WITNESS + b"4 5",
+        _WITNESS + b"4 5\n",
+        _WITNESS + b"4 5 6 7\n",
+        b"PID PPID PGID\n" + _WITNESS,
+        _WITNESS + b"4 5 6x\n",
+        _WITNESS + b"4 +5 6\n",
+        _WITNESS + b"4 5 -6\n",
+        _WITNESS + b"4 5 \xd9\xa6\n",
+        _WITNESS + b"4 5 6\x00\n",
+        _WITNESS + b"4 5 2147483648\n",
+        _WITNESS + b"4 5 00000000001\n",
+        _WITNESS + b"4\v5 6\n",
+        b"1 0 1\n",
+        b"101 8 10\n",
+        b"101 9 11\n",
+        _WITNESS * 2,
+        _WITNESS + b"4 5 6\n04 5 6\n",
+        _WITNESS + b"222 101 222\n",
+        _WITNESS + b"223 222 44\n",
+        _WITNESS + b"224 1 222\n",
+        _WITNESS + b"0222 77 88\n",
+    ],
+)
+def test_closure_rejects_bad_evidence(native, closure, table):
+    closure.return_value.stdout = table
+    with pytest.raises(ValueError):
+        native.closed(120.0)
+    closure.assert_called_once()
+    n.listeners.assert_not_called()
+
+
+def test_closure_size_limits(native, closure):
+    row = _WITNESS[:-1].ljust(128) + b"\n"
+    closure.return_value.stdout = row
+    assert native.closed(130.0)
+    closure.return_value.stdout = b" " + row
+    with pytest.raises(ValueError):
+        native.closed(130.0)
+    table = b"".join(f"{pid} 1 1".ljust(124).encode() + b"\n" for pid in range(1000, 32999))
+    table += _WITNESS[:-1].ljust(124) + b"\n"
+    assert len(table) == 4_000_000
+    closure.return_value.stdout = table
+    assert native.closed(130.0)
+    closure.return_value.stdout = b" " + table
+    with pytest.raises(ValueError):
+        native.closed(130.0)
+
+
+@pytest.mark.parametrize("name", ["getpid", "getppid", "getpgrp"])
+def test_closure_unstable_witness(native, closure, name):
+    read = getattr(n.os, name)
+    read.side_effect = [read.return_value, 99]
+    with pytest.raises(ValueError):
+        native.closed(130.0)
+    n.listeners.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [n.subprocess.CalledProcessError(1, _PS), n.subprocess.TimeoutExpired(_PS, 1)],
+)
+def test_closure_command_failure(native, closure, error):
+    closure.side_effect = error
+    with pytest.raises(type(error)):
+        native.closed(130.0)
+    closure.assert_called_once()
+    n.listeners.assert_not_called()
+
+
+def test_closure_stderr(native, closure):
+    closure.return_value.stderr = b"warning"
+    with pytest.raises(ValueError):
+        native.closed(130.0)
+    n.listeners.assert_not_called()
+
+
+@pytest.mark.parametrize("when", ["before", "parsing", "listener"])
+def test_closure_expiry(native, closure, monkeypatch, when):
+    times = {"before": [101], "parsing": [100, 101], "listener": [100, 100, 101]}
+    monkeypatch.setattr("app.v1_denial_process.monotonic", Mock(side_effect=times[when]))
+    with pytest.raises(Refused):
+        native.closed(101.0)
+    assert closure.call_count == int(when != "before")
+    assert n.listeners.call_count == int(when == "listener")
+
+
+def test_closure_no_handle(native, closure):
+    native.proc = None
+    assert native.closed(110.0)
+    closure.assert_not_called()
+    n.listeners.assert_called_once_with(110.0)
+
+
+def test_closure_before_reap(native, closure):
+    native.proc.poll.return_value = None
+    assert native.closed(110.0) is False
+    native.channel.close.assert_not_called()
+    n.listeners.assert_not_called()
+    closure.assert_not_called()
+
+
+def test_closure_reap_errors(native, closure):
+    native.proc.returncode = 1
+    with pytest.raises(ValueError):
+        native.closed(110.0)
+    native.proc.returncode = 0
+    native.channel.close.side_effect = OSError
+    with pytest.raises(OSError):
+        native.closed(110.0)
+    closure.assert_not_called()
+
+
+def test_closure_listener_required(native, closure):
+    n.listeners.return_value = [(333, 7, "127.0.0.1:8765")]
+    assert native.closed(130.0) is False
+    n.listeners.side_effect = OSError
+    with pytest.raises(OSError):
+        native.closed(130.0)
+
+
+@pytest.mark.parametrize("args", [_PS, ("/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpfn")])
+def test_nonclosure_command_text(closure, args):
+    closure.return_value.stdout = "unchanged\n"
+    assert n.command(110.0, *args) == "unchanged\n"
+    assert closure.call_args.kwargs["text"] is True
