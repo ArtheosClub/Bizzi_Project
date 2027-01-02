@@ -208,3 +208,44 @@ def test_reject_foreign_peer_before_bytes(rig):
     supervisor.peer.side_effect = ValueError
     assert ctl._execute(("deny-check",), auth) == 2
     client.request.assert_not_called()
+
+
+@pytest.mark.parametrize("phase", ["consume", "launch", "health", "probes", "shutdown", "record"])
+def test_b7_dispatch_failure_line(rig, monkeypatch, capfd, phase):
+    from contextlib import nullcontext
+
+    from app import v1_denial_authority as source
+
+    auth, supervisor, _, _ = rig
+    monkeypatch.setattr(ctl.sys, "argv", ["v1ctl", "deny-check"])
+    monkeypatch.setattr(source, "installed", lambda verb: nullcontext(auth))
+    fault = RuntimeError("private message")
+    if phase == "consume":
+        auth.consume_attempt.side_effect = fault
+    elif phase == "launch":
+        supervisor.spawn.side_effect = fault
+    elif phase == "record":
+        auth.record.side_effect = fault
+    elif phase == "shutdown":
+        supervisor.drain.side_effect = fault
+    else:
+        monkeypatch.setattr(
+            proc.DenialProcess,
+            "health" if phase == "health" else "check_denials",
+            Mock(side_effect=fault),
+        )
+        # Neither the emergency failure nor the writer may replace the first cause.
+        supervisor.terminate_group.side_effect = ValueError("cleanup")
+        auth.record.side_effect = OSError("journal")
+    assert ctl.main() == 2
+    assert capfd.readouterr() == ("", f"P6_FAIL {phase} RuntimeError\n")
+    if phase in ("health", "probes"):
+        supervisor.terminate_group.assert_called_once()
+    if phase == "consume":
+        supervisor.spawn.assert_not_called()
+
+
+def test_b7_invalid_verb(monkeypatch, capfd):
+    monkeypatch.setattr(ctl.sys, "argv", ["v1ctl", "selfcheck", "secret"])
+    assert ctl.main() == 2
+    assert capfd.readouterr() == ("", "P6_FAIL launcher Refused\n")

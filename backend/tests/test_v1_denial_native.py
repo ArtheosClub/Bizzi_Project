@@ -380,3 +380,22 @@ def test_nonclosure_command_text(closure, args):
     closure.return_value.stdout = "unchanged\n"
     assert n.command(110.0, *args) == "unchanged\n"
     assert closure.call_args.kwargs["text"] is True
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "",
+        "p1\n",
+        "p1\nf2\n",
+        "p1\nf2\nn*:7777\np2\n",
+        "p1\nf2\nn*:7777",
+        "p1\nf2\nn*:0\n",
+        "p1\nf2\nnxx:7777\n",
+        "p1\nf2\nn*:7777\nf3\n",
+    ],
+)
+def test_b7_native_lsof_incomplete(monkeypatch, raw):
+    monkeypatch.setattr(n, "command", lambda *_: raw)
+    with pytest.raises(ValueError):
+        n.listeners(100.0)

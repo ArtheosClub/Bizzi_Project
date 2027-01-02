@@ -182,13 +182,15 @@ def test_external_stdin(monkeypatch, raw):
     monkeypatch.setattr(a, "select", Mock())
     a.select.select.return_value = ([0], [], [])
     monkeypatch.setattr(a, "os", Mock())
-    a.os.read.return_value = raw
+    a.os.fstat.return_value.st_mode = 0o010600
+    a.os.read.side_effect = [raw, b""]
     if raw == b"a" * 64 + b"\n":
         assert a.Provider.ticket(11.0) == "a" * 64
     else:
         with pytest.raises(ValueError):
             a.Provider.ticket(11.0)
-    a.os.read.assert_called_once_with(0, 66)
+    assert a.os.read.call_args_list[0].args == (0, 66)
+    assert a.os.read.call_count == (2 if 0 < len(raw) < 66 else 1)
     with pytest.raises(ValueError):
         a.Provider.ticket(10.0)
 
@@ -683,3 +685,137 @@ def test_volume_identity(monkeypatch, case):
     else:
         with pytest.raises((ValueError, TimeoutError, r.plistlib.InvalidFileException)):
             r.release(g, 12, cmd, Mock())
+
+
+def frame_pipe(monkeypatch, chunks):
+    monkeypatch.setattr(a, "monotonic", lambda: 10.0)
+    monkeypatch.setattr(a, "select", Mock())
+    a.select.select.return_value = ([0], [], [])
+    monkeypatch.setattr(a, "os", Mock())
+    a.os.fstat.return_value.st_mode = 0o010600
+    a.os.read.side_effect = chunks
+
+
+FRAME = b"f" * 64 + b"\n"
+
+
+@pytest.mark.parametrize("cut", range(1, 65))
+def test_b7_ticket_split(monkeypatch, cut):
+    frame_pipe(monkeypatch, [FRAME[:cut], FRAME[cut:], b""])
+    assert a.Provider.ticket(11) == "f" * 64
+    assert [c.args for c in a.os.read.call_args_list] == [(0, 66), (0, 66 - cut), (0, 1)]
+
+
+@pytest.mark.parametrize("cut", range(65))
+def test_b7_short_eof(monkeypatch, cut):
+    frame_pipe(monkeypatch, [FRAME[:cut], b""])
+    with pytest.raises(ValueError):
+        a.Provider.ticket(11)
+
+
+def test_b7_interrupts(monkeypatch):
+    frame_pipe(monkeypatch, [BlockingIOError(), *[bytes([b]) for b in FRAME], b""])
+    a.select.select.side_effect = [InterruptedError()] + [([0], [], [])] * 67
+    assert a.Provider.ticket(11) == "f" * 64
+    assert all(c.args[-1] == 1 for c in a.select.select.call_args_list)
+
+
+@pytest.mark.parametrize(
+    "chunks",
+    [
+        [FRAME, b"x"],
+        [FRAME, b"a"],
+        [FRAME[:-1] + b"\r\n"],
+        [b"\xff" + FRAME[1:], b""],
+        [b" " + FRAME[1:], b""],
+        [FRAME[:-1] + b" ", b""],
+    ],
+)
+def test_b7_bad_frame(monkeypatch, chunks):
+    frame_pipe(monkeypatch, chunks)
+    with pytest.raises(ValueError):
+        a.Provider.ticket(11)
+
+
+def test_b7_deadline_and_nonpipe(monkeypatch):
+    frame_pipe(monkeypatch, [FRAME, b""])
+    a.os.fstat.return_value.st_mode = 0o100600
+    with pytest.raises(ValueError):
+        a.Provider.ticket(11)
+    a.os.read.assert_not_called()
+    a.os.fstat.return_value.st_mode = 0o010600
+    a.select.select.side_effect = [([0], [], []), ([], [], [])]
+    with pytest.raises(ValueError):
+        a.Provider.ticket(11)
+    frame_pipe(monkeypatch, [FRAME, b""])
+    a.monotonic = Mock(side_effect=[10, 10, 10, 10, 10, 11])
+    with pytest.raises(ValueError):
+        a.Provider.ticket(11)
+
+
+def pair_fixture(monkeypatch, outputs, snapshots):
+    monkeypatch.setattr(r, "reference", Mock())
+    monkeypatch.setattr(r, "monotonic_ns", lambda: 10**9)
+    monkeypatch.setattr(r, "vacancy", Mock())
+    monkeypatch.setattr(r, "_tcp_snapshot", Mock(side_effect=snapshots))
+    profile = (Path(__file__).parents[1] / r.PROFILE).read_bytes()
+    live = r.Release(profile, "x", "26C91")
+    return dict(profile_sha256=r.PROFILE_PIN), live, Mock(side_effect=outputs)
+
+
+@pytest.mark.parametrize("phase", ["passive", "before", "after"])
+@pytest.mark.parametrize("second_ok", [True, False])
+def test_b7_fresh_pair(monkeypatch, phase, second_ok):
+    # The second observation has a different listener. Neither side may be reused.
+    g, live, cmd = pair_fixture(
+        monkeypatch,
+        [LSOF, LSOF.replace("7777", "8888")],
+        [table(pcb(9999, 3)), table(pcb(8888 if second_ok else 7777, 3))],
+    )
+    if second_ok:
+        assert r.controls(g, live, 1.8, cmd, phase)["phase"] == phase
+    else:
+        with pytest.raises(ValueError):
+            r.controls(g, live, 1.8, cmd, phase)
+    assert cmd.call_count == r._tcp_snapshot.call_count == 2
+    assert [call.args[0] for call in cmd.call_args_list] == [1.8, 1.8]
+    assert r.vacancy.call_count == int(phase != "passive")
+
+
+@pytest.mark.parametrize(
+    "output,data",
+    [
+        ("", None),
+        (LSOF[:-1], None),
+        (TimeoutError(), None),
+        (LSOF, OSError()),
+        (LSOF, table(pcb(8888, 1))),
+        (LSOF, table(pcb(8888, 2))),
+        (LSOF, table(pcb(8888, 3))[:-1]),
+        (LSOF, table(pcb(18765, 3, state=4))),
+        *((LSOF, table(pcb(port, 3))) for port in r.PORTS),
+        *((LSOF.replace("7777", str(port)), None) for port in r.PORTS),
+    ],
+)
+def test_b7_no_danger_retry(monkeypatch, output, data):
+    g, live, cmd = pair_fixture(monkeypatch, [output, LSOF], [data, table(pcb(flags=3))])
+    with pytest.raises((ValueError, OSError)):
+        r.controls(g, live, 5, cmd)
+    assert cmd.call_count == 1
+    assert r._tcp_snapshot.call_count == int(data is not None)
+
+
+def test_b7_pair_deadline(monkeypatch):
+    g, live, cmd = pair_fixture(
+        monkeypatch, [LSOF, LSOF], [table(pcb(8888, 3)), table(pcb(flags=3))]
+    )
+
+    def observations():
+        yield table(pcb(8888, 3))
+        monkeypatch.setattr(r, "monotonic_ns", lambda: 2 * 10**9)
+        yield table(pcb(flags=3))
+
+    r._tcp_snapshot.side_effect = observations()
+    with pytest.raises(ValueError):
+        r.controls(g, live, 5, cmd)
+    assert [call.args[0] for call in cmd.call_args_list] == [2, 2]

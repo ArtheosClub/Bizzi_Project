@@ -12,6 +12,7 @@ import struct
 import sys
 import unicodedata
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -328,7 +329,7 @@ def _tcp_snapshot() -> bytes:
     return ctypes.string_at(buffer, size.value)
 
 
-def survey(data: bytes, visible: set[int]) -> None:
+def _consistent(data: bytes, visible: set[int]) -> bool:
     """Darwin arm64 26C91. The xinpgen count can exceed the caller's visible rows."""
     envelope = struct.Struct("<IIQQ")
     stride = 472  # xtcpcb64, pack(4)
@@ -351,7 +352,12 @@ def survey(data: bytes, visible: set[int]) -> None:
             ensure(protocol == 6 and family in (2, 30))
             ensure(port > 0 and port not in PORTS)
             listeners.add(port)
-    ensure(families == 3 and bool(visible) and visible <= listeners)
+    ensure(families == 3 and bool(visible))
+    return visible <= listeners
+
+
+def survey(data: bytes, visible: set[int]) -> None:
+    ensure(_consistent(data, visible))
 
 
 def vacancy(end: float) -> None:
@@ -377,7 +383,15 @@ def vacancy(end: float) -> None:
         ensure(monotonic_ns() < end * 1e9)
 
 
-def controls(g: Data, live: Release, end: float, cmd: Command, phase: str = "passive") -> Data:
+def controls(
+    g: Data,
+    live: Release,
+    end: float,
+    cmd: Command,
+    phase: str = "passive",
+    *,
+    boundary: Callable[[str], AbstractContextManager[object]] = nullcontext,
+) -> Data:
     reference(g)
     ensure(sha256(live.profile).hexdigest() == PROFILE_PIN == g["profile_sha256"])
     ensure(phase in ("passive", "before", "after"))
@@ -385,15 +399,25 @@ def controls(g: Data, live: Release, end: float, cmd: Command, phase: str = "pas
     ensure(start < end * 1e9)
     ensure(live.build == "26C91")
     if phase != "passive":
-        vacancy(end)
+        with boundary("vacancy"):
+            vacancy(end)
+    # Only a clean but inconsistent pair may be replaced. The first deadline survives.
     limit = min(end, monotonic_ns() / 1e9 + 1.0)
-    ensure(monotonic_ns() < limit * 1e9)
-    visible = _listeners(cmd(limit, "/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpfn"))
-    ensure(monotonic_ns() < limit * 1e9)
-    survey(_tcp_snapshot(), visible)
-    ensure(monotonic_ns() < limit * 1e9)
+    for attempt in range(2):
+        with boundary("lsof"):
+            ensure(monotonic_ns() < limit * 1e9)
+            visible = _listeners(
+                cmd(limit, "/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpfn")
+            )
+            ensure(monotonic_ns() < limit * 1e9)
+        with boundary("survey"):
+            consistent = _consistent(_tcp_snapshot(), visible)
+            ensure(monotonic_ns() < limit * 1e9)
+            if consistent:
+                break
+            ensure(attempt == 0)
     finish = monotonic_ns()
-    ensure(start <= finish < end * 1e9)
+    ensure(start <= finish < limit * 1e9)
     return dict(
         phase=phase,
         start_ns=start,

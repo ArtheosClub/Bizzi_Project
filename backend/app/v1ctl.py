@@ -1,10 +1,12 @@
 """Sealed P6 controller. Refuse outside a verified release."""
 
+import os
 import sys
 from dataclasses import dataclass
 from time import monotonic
 from typing import Final, Protocol
 
+from app.v1_denial_authority import boundary, invocation
 from app.v1_denial_process import DenialProcess, Refused, Supervisor
 
 VERBS: Final = ("preflight", "deny-check", "health", "stop", "fast-stop")
@@ -49,6 +51,7 @@ class Authority(Protocol):
     def record(self, verb: str, outcome: str, elapsed_ms: int) -> bool: ...
 
 
+@boundary("inspect")
 def _checked(authority: Authority, verb: str, generation: str | None = None) -> Seal:
     seal = authority.inspect(verb)
     if (
@@ -81,18 +84,26 @@ def _checked(authority: Authority, verb: str, generation: str | None = None) -> 
     return seal
 
 
+@boundary("inspect")
+def check_preflight(authority: Authority) -> None:
+    start = authority.t0
+    seal = _checked(authority, "preflight")
+    if not start <= monotonic() < start + 15 or seal.expires <= start + 180:
+        raise Refused
+
+
+@boundary("dispatch")
 def _dispatch(authority: Authority, verb: str, started: float) -> None:
     start = authority.t0
     end = start + 180
     if not start <= started < end:
         raise Refused
-    seal = _checked(authority, verb)
     if verb == "preflight":
-        if monotonic() >= start + 15 or seal.expires <= end:
-            raise Refused
+        check_preflight(authority)
         authority.stage("preflight", "before")
         authority.stage("preflight", "after")
         return
+    seal = _checked(authority, verb)
     generation = seal.generation
     process = DenialProcess(
         authority.supervisor(generation),
@@ -102,12 +113,15 @@ def _dispatch(authority: Authority, verb: str, started: float) -> None:
         [],
     )
     if verb == "health":
-        process.health(min(started + 5, seal.expires, end - 60))
+        with boundary("health"):
+            process.health(min(started + 5, seal.expires, end - 60))
         return
     if verb in ("stop", "fast-stop"):
-        process.stop(
-            min(end if verb == "fast-stop" else end - 15, seal.expires), fast=verb == "fast-stop"
-        )
+        with boundary("shutdown"):
+            process.stop(
+                min(end if verb == "fast-stop" else end - 15, seal.expires),
+                fast=verb == "fast-stop",
+            )
         return
 
     work = min(end - 60, seal.expires)
@@ -117,38 +131,45 @@ def _dispatch(authority: Authority, verb: str, started: float) -> None:
     if monotonic() >= start + 45:
         raise Refused
     authority.stage("admission", "before")
-    if work <= monotonic() or authority.consume_attempt(generation) is not True:
-        raise Refused
+    with boundary("consume"):
+        if work <= monotonic() or authority.consume_attempt(generation) is not True:
+            raise Refused
     passed = False
     try:
-        if authority.active(generation) is not True:
-            raise Refused
-        authority.stage("admission", "after")
-        authority.stage("probes", "before")
-        process.launch(work)
-        check = _checked(authority, "health", generation)
-        process.health(min(work, check.expires, start + 45))
-        if authority.active(generation) is not True:
-            raise Refused
-        process.check_denials(work)
-        if authority.active(generation) is not True:
-            raise Refused
-        authority.stage("probes", "after")
+        with boundary("dispatch"):
+            if authority.active(generation) is not True:
+                raise Refused
+            authority.stage("admission", "after")
+            authority.stage("probes", "before")
+            with boundary("launch"):
+                process.launch(work)
+            with boundary("health"):
+                check = _checked(authority, "health", generation)
+                process.health(min(work, check.expires, start + 45))
+                if authority.active(generation) is not True:
+                    raise Refused
+            with boundary("probes"):
+                process.check_denials(work)
+                if authority.active(generation) is not True:
+                    raise Refused
+                authority.stage("probes", "after")
         passed = True
     finally:
         try:
             if passed:
-                authority.stage("shutdown", "before")
-                _checked(authority, "stop", generation)
-                process.stop(end - 15, fast=False)
-                authority.stage("shutdown", "after")
-        except Exception:
+                with boundary("shutdown"):
+                    authority.stage("shutdown", "before")
+                    _checked(authority, "stop", generation)
+                    process.stop(end - 15, fast=False)
+                    authority.stage("shutdown", "after")
+        except BaseException:
             passed = False
             raise
         finally:
             if not passed:
-                _checked(authority, "fast-stop", generation)
-                process.stop(end, fast=True)
+                with boundary("shutdown"):
+                    _checked(authority, "fast-stop", generation)
+                    process.stop(end, fast=True)
 
 
 def _execute(args: tuple[str, ...], authority: Authority | None) -> int:
@@ -160,28 +181,47 @@ def _execute(args: tuple[str, ...], authority: Authority | None) -> int:
     try:
         _dispatch(authority, verb, started)
         outcome = "PASS"
-    except Exception:
+    except BaseException:
         pass
     try:
         elapsed = int((monotonic() - started) * 1000)
-        if authority.record(verb, outcome, elapsed) is not True:
-            return 2
-    except Exception:
+        with boundary("record"):
+            if authority.record(verb, outcome, elapsed) is not True:
+                raise Refused
+    except BaseException:
         return 2
     return 0 if outcome == "PASS" else 2
 
 
-def main() -> int:
-    from app.v1_denial_authority import installed
+def main(*, diagnostic_fd: int = 2) -> int:
+    from app.v1_denial_authority import installed, selfcheck
 
-    args = tuple(sys.argv[1:])
-    if len(args) != 1 or args[0] not in VERBS:
-        return 2
-    try:
-        with installed(args[0]) as provider:
-            return _execute(args, provider)
-    except Exception:
-        return 2
+    with invocation(Refused) as failure:
+        verb = ""
+        try:
+            with boundary("launcher"):
+                if len(sys.argv) != 2 or sys.argv[1] not in (*VERBS, "selfcheck"):
+                    raise Refused
+                verb = sys.argv[1]
+            if verb == "selfcheck":
+                selfcheck()
+                with boundary("launcher"):
+                    line = b"P6_OK ready_before_clock\n"
+                    if os.write(1, line) != len(line):
+                        raise Refused
+            else:
+                with installed(verb) as provider, boundary("dispatch"):
+                    if _execute((verb,), provider) != 0:
+                        raise Refused
+            return 0
+        except BaseException as error:
+            failure.latch("installed", error)
+            try:
+                failure.report(verb, diagnostic_fd)
+            except BaseException:
+                # Evidence may itself be unavailable. Never retry or emit raw errors.
+                pass
+            return 2
 
 
 if __name__ == "__main__":

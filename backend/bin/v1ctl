@@ -1,5 +1,21 @@
 #!/bin/sh
-[ "$#" -eq 1 ] || exit 2
-case "$1" in preflight|deny-check|health|stop|fast-stop) ;; *) exit 2 ;; esac
-cd /Users/andrew/BizziV1/v1 || exit 2
-exec /usr/bin/env -i /Users/andrew/BizziV1/v1/runtime/bin/python3.13 -I -S -B -c 'import sys; sys.path[:0]=["/Users/andrew/BizziV1/v1/lib/product","/Users/andrew/BizziV1/v1/lib/site"]; from app.v1ctl import main; sys.exit(main())' "$1"
+refuse() {
+    printf '%s\n' 'P6_FAIL launcher Refused' >&2
+    exit 2
+}
+[ "$#" -eq 1 ] || refuse
+case "$1" in preflight|deny-check|health|stop|fast-stop|selfcheck) ;; *) refuse ;; esac
+cd /Users/andrew/BizziV1/v1 2>/dev/null || refuse
+# Suppress loader diagnostics. Only the controller may write its fixed failure line.
+if /usr/bin/env -i /Users/andrew/BizziV1/v1/runtime/bin/python3.13 -I -S -B -c '
+import os, sys
+sys.path[:0]=["/Users/andrew/BizziV1/v1/lib/product","/Users/andrew/BizziV1/v1/lib/site"]
+from app.v1ctl import main
+os.set_inheritable(3, False)
+sys.exit(0 if main(diagnostic_fd=3) == 0 else 78)
+' "$1" 3>&2 2>/dev/null; then
+    exit 0
+else
+    [ "$?" -eq 78 ] && exit 2
+    refuse
+fi

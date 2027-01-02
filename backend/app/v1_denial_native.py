@@ -1,7 +1,9 @@
 """Darwin denial child. Only the unreaped direct child is signalable."""
 
 import ctypes
+import ipaddress
 import os
+import re
 import secrets
 import signal
 import socket
@@ -16,7 +18,7 @@ from app.v1_denial import DenialApp, create_denial_app
 from app.v1_denial_canary import SPEC as SPEC
 from app.v1_denial_canary import receive, respond, send
 from app.v1_denial_canary import validate as validate
-from app.v1_denial_evidence import Object, digest, require
+from app.v1_denial_evidence import Object, boundary, digest, require
 from app.v1_denial_process import HOST, PORT, SURFACE, Observation, _remaining
 from app.v1_denial_process import Owner as Owner
 
@@ -48,20 +50,35 @@ def command(deadline: float, *args: str, closure: bool = False) -> str:
     return str(run.stdout)
 
 
+@boundary("lsof")
 def listeners(deadline: float) -> list[tuple[int, int, str]]:
-    # Include other listeners so an empty/failed system survey cannot mean 'free'.
+    # Validate unrelated groups too. Here 8765 can be a live, owned listener.
     raw = command(deadline, "/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpfn")
+    require(0 < len(raw) < 4_000_000 and raw.endswith("\n"))
     pid = fd = -1
+    complete = False
     found = []
-    for line in raw.splitlines():
-        if line.startswith("p"):
-            pid = int(line[1:])
-        elif line.startswith("f"):
+    for line in raw[:-1].split("\n"):
+        if re.fullmatch(r"p[1-9][0-9]*", line):
+            require(fd < 0 and (pid < 0 or complete))
+            pid, complete = int(line[1:]), False
+        elif re.fullmatch(r"f[0-9]+[urw]?", line):
+            require(pid > 0 and fd < 0)
             fd = int(line[1:].rstrip("urw"))
-        elif line.startswith("n") and line.endswith(f":{PORT}"):
-            require(pid > 0 and fd >= 0)
-            found.append((pid, fd, line[1:]))
-    require(pid > 0)
+        else:
+            require(fd >= 0 and line.startswith("n"))
+            host, sep, number = line[1:].rpartition(":")
+            require(sep == ":" and bool(re.fullmatch("[0-9]{1,5}", number)))
+            if host.startswith("[") and host.endswith("]"):
+                require(bool(re.fullmatch(r"[0-9A-Fa-f:.]+(?:%[A-Za-z0-9_.-]+)?", host[1:-1])))
+                ipaddress.IPv6Address(host[1:-1])
+            elif host != "*":
+                ipaddress.IPv4Address(host)
+            require(0 < int(number) <= 65535)
+            if int(number) == PORT:
+                found.append((pid, fd, line[1:]))
+            fd, complete = -1, True
+    require(complete and fd < 0)
     return found
 
 

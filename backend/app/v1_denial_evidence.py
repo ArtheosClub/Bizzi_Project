@@ -7,9 +7,11 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -160,6 +162,108 @@ def create(fd: int, name: str, raw: bytes) -> None:
     require(read(fd, name) == raw)
 
 
+FAILURE_STAGES = frozenset(
+    "launcher installed directories ticket provider_init authenticate reference release "
+    "fixtures journal controls lsof survey vacancy measure clock_check inspect create_clock "
+    "dispatch consume launch health probes shutdown record".split()
+)
+_FAILURE_TYPES = (
+    ValueError,
+    TypeError,
+    PermissionError,
+    FileNotFoundError,
+    FileExistsError,
+    OSError,
+    TimeoutError,
+    subprocess.TimeoutExpired,
+    subprocess.CalledProcessError,
+    RuntimeError,
+    ImportError,
+    KeyboardInterrupt,
+)
+
+
+class Failure:
+    """One invocation, with no exception object or untrusted strings retained."""
+
+    def __init__(self, refused: type[Exception]):
+        self.refused = refused
+        self.pair: tuple[str, str] | None = None
+        self.fd: int | None = None
+
+    def latch(self, stage: str, error: BaseException) -> None:
+        if self.pair is not None:
+            return
+        label = "Exception"
+        if type(error) is self.refused:
+            label = "Refused"
+        for known in _FAILURE_TYPES:
+            if type(error) is known:
+                label = known.__name__
+        self.pair = (stage if stage in FAILURE_STAGES else "dispatch", label)
+
+    def report(self, verb: str, diagnostic_fd: int = 2) -> None:
+        stage, label = self.pair or ("dispatch", "Refused")
+        try:
+            os.write(diagnostic_fd, f"P6_FAIL {stage} {label}\n".encode("ascii"))
+        except OSError:
+            pass
+        fd = self.fd
+        if fd is None or verb not in ("preflight", "deny-check", "health", "stop", "fast-stop"):
+            return
+        # The retained descriptor is independent of the installed() context lifetime.
+        # Never wait for the journal writer or modify an existing incident.
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            name = f"failure-{verb}.json"
+            require(name + ".sha256" not in os.listdir(fd))
+            raw = encode(
+                {
+                    "schema": "p6-failure-v1",
+                    "stage": stage,
+                    "class": label,
+                    "status": "UNKNOWN",
+                    "exit": 2,
+                }
+            )
+            create(fd, name, raw)
+            create(fd, name + ".sha256", f"{digest(raw)}  {name}\n".encode("ascii"))
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+_current: ContextVar[Failure | None] = ContextVar("p6_failure", default=None)
+
+
+@contextmanager
+def invocation(refused: type[Exception]) -> Iterator[Failure]:
+    failure = Failure(refused)
+    token = _current.set(failure)
+    try:
+        yield failure
+    finally:
+        _current.reset(token)
+        if failure.fd is not None:
+            os.close(failure.fd)
+
+
+def retain_evidence(fd: int) -> None:
+    failure = _current.get()
+    if failure is not None:
+        failure.fd = os.dup(fd)
+
+
+@contextmanager
+def boundary(stage: str) -> Iterator[None]:
+    try:
+        yield
+    except BaseException as error:
+        failure = _current.get()
+        if failure is not None:
+            failure.latch(stage, error)
+        raise
+
+
 def utc() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -180,6 +284,7 @@ def proof_dir(parent: int) -> Iterator[int]:
 
 
 class Journal:
+    @boundary("journal")
     def artifacts(self) -> list[Object]:
         with proof_dir(self.fd) as fd:
             names = set(os.listdir(fd))
@@ -195,6 +300,7 @@ class Journal:
                 out.append(item)
             return out
 
+    @boundary("record")
     def save(self, key: str, payload: Object) -> None:
         if key == "preflight":
             os.mkdir("proof", 0o700, dir_fd=self.fd)
@@ -234,6 +340,7 @@ class Journal:
         self.fd, self.pins, self.t0 = fd, pins, t0
         self.started = utc()
 
+    @boundary("journal")
     def chain(self) -> list[Object]:
         names = set(os.listdir(self.fd))
         if "proof" in names:
@@ -294,6 +401,7 @@ class Journal:
         elif row["stage"] in ("shutdown", "result") and row["phase"] == "summary":
             require(row["status"] != "PASS")
 
+    @boundary("record")
     def append(
         self, verb: str, stage: str, phase: str, status: str, detail: Object | None = None
     ) -> None:

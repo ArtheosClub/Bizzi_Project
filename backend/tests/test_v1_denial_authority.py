@@ -255,7 +255,23 @@ def test_denial_edges():
                 assert mod.split(".")[0] not in {"sqlalchemy", "psycopg", "alembic", "fastapi"}
 
 
-def test_cross_invocation_state(private, tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "fault",
+    [
+        None,
+        "marker",
+        "short_write",
+        "sync",
+        "readback",
+        "collision",
+        "expired",
+        "sleep",
+        "spent",
+        "cancelled",
+        "wrong_boot",
+    ],
+)
+def test_cross_invocation_state(private, tmp_path, monkeypatch, fault, capfd):
     from app import v1_denial_process as proc
     from app import v1ctl as ctl
 
@@ -282,7 +298,7 @@ def test_cross_invocation_state(private, tmp_path, monkeypatch):
 
     from app import v1_denial_canary as c
 
-    def controls(g, live, end, command, phase):
+    def controls(g, live, end, command, phase, *, boundary):
         return dict(
             phase=phase,
             start_ns=10**10,
@@ -390,6 +406,66 @@ def test_cross_invocation_state(private, tmp_path, monkeypatch):
     client.getresponse.side_effect = respond
     pin = e.digest(pinned(release, raw))
     try:
+        if fault is not None:
+            setup_host(monkeypatch, fd, private)
+            monkeypatch.setattr(a.Provider, "ticket", staticmethod(lambda end: pin))
+            monkeypatch.setattr(ctl.sys, "argv", ["v1ctl", "preflight"])
+            if fault == "marker":
+                # A genuine earlier failure in this generation must poison re-admission.
+                monkeypatch.setattr(a.Provider, "ticket", staticmethod(lambda end: "0" * 64))
+                assert ctl.main() == 2
+                assert capfd.readouterr().err == "P6_FAIL ticket ValueError\n"
+                monkeypatch.setattr(a.Provider, "ticket", staticmethod(lambda end: pin))
+                assert ctl.main() == 2
+                assert capfd.readouterr().err == "P6_FAIL journal FileNotFoundError\n"
+                assert not (control / "clock.json").exists()
+            elif fault in ("expired", "sleep", "spent", "cancelled", "wrong_boot"):
+                ctl.sys.argv[1] = "selfcheck"
+                if fault == "expired":
+                    now = a.epoch(g["valid_until_utc"]) + 1
+                elif fault in ("spent", "cancelled"):
+                    e.create(fd, "spent.json" if fault == "spent" else "stop.json", b"{}\n")
+                else:
+                    from dataclasses import replace
+
+                    delta = {"boot_id": "other"} if fault == "wrong_boot" else {"awake": False}
+                    monkeypatch.setattr(
+                        a.rec, "measure", lambda *args: replace(measure(*args), **delta)
+                    )
+                prior = os.listdir(fd)
+                assert ctl.main() == 2
+                out, err = capfd.readouterr()
+                assert not out and err.startswith("P6_FAIL ") and err.count("\n") == 1
+                assert os.listdir(private) == [] and os.listdir(fd) == prior
+            else:
+                create = a.create
+
+                def inject(directory, name, data):
+                    assert name == "clock.json"
+                    with monkeypatch.context() as m:
+                        if fault == "short_write":
+                            m.setattr(e.os, "write", Mock(return_value=1))
+                        if fault == "sync":
+                            m.setattr(e.os, "fsync", Mock(side_effect=OSError))
+                        if fault == "readback":
+                            m.setattr(e, "read", Mock(return_value=b"changed"))
+                        if fault == "collision":
+                            create(directory, name, b"prior")
+                        create(directory, name, data)
+
+                monkeypatch.setattr(a, "create", inject)
+                assert ctl.main() == 2
+                out, err = capfd.readouterr()
+                assert not out and err.startswith("P6_FAIL create_clock ")
+                assert (
+                    e.decode(e.read(private, "failure-preflight.json"))["stage"] == "create_clock"
+                )
+                if fault == "collision":
+                    assert e.read(fd, "clock.json") == b"prior"
+                assert not (control / "spent.json").exists()
+            supervisor.spawn.assert_not_called()
+            return
+        check_readiness(monkeypatch, fd, private, pin, ctl, supervisor)
         for verb in ("preflight", "deny-check", "stop", "stop"):
             provider = a.Provider(fd, private, -1, verb, 10.0, pin)
             assert ctl._execute((verb,), provider) == 0
@@ -500,3 +576,175 @@ def test_wrong_prior_observation():
     g["b4"]["t1"]["stdout_sha256"] = "d" * 64
     with pytest.raises(ValueError):
         a.authenticate(pinned(release, raw), raw)
+
+
+def setup_host(m, control, evidence):
+    from contextlib import nullcontext
+
+    m.setattr(a, "sys", Mock(platform="darwin", executable=a.PYTHON))
+    a.sys.flags.isolated = a.sys.flags.no_site = a.sys.flags.dont_write_bytecode = 1
+    m.setattr(a, "__file__", a.ROOT + "/lib/product/app/v1_denial_authority.py")
+    m.setattr(a, "os", Mock(wraps=os))
+    a.os.getcwd.return_value = a.ROOT
+    a.os.uname.return_value.machine = "arm64"
+    a.os.getuid.return_value = a.os.geteuid.return_value = 501
+    allow = {a.CONTROL: control, a.EVIDENCE: evidence, a.TRUST: -1}
+
+    def opened(path, *, trusted=False):
+        assert trusted == (path == a.TRUST)
+        return nullcontext(allow[path])
+
+    m.setattr(a, "directory", opened)
+
+
+def check_readiness(monkeypatch, fd, private, pin, ctl, supervisor):
+    def forbidden(*args, **kwargs):
+        pytest.fail("selfcheck attempted a side effect")
+
+    with monkeypatch.context() as m:
+        setup_host(m, fd, private)
+        m.setattr(ctl.sys, "argv", ["v1ctl", "selfcheck"])
+        m.setattr(a.Provider, "ticket", staticmethod(lambda end: pin))
+        for module, attribute in (
+            (a, "create"),
+            (e, "create"),
+            (a, "retain_evidence"),
+            (a.Provider, "record"),
+            (a.Provider, "consume_attempt"),
+            (a.Provider, "stage"),
+            (a.Provider, "supervisor"),
+            (ctl, "_dispatch"),
+            (a, "command"),
+            (a.rec, "vacancy"),
+        ):
+            m.setattr(module, attribute, forbidden)
+        m.setattr(ctl, "os", Mock())
+        ctl.os.write.side_effect = lambda fd, data: len(data)
+        before = e.read(fd, "grant.json")
+        assert ctl.main() == 0
+        ctl.os.write.assert_called_once_with(1, b"P6_OK ready_before_clock\n")
+        assert os.listdir(private) == [] and os.listdir(fd) == ["grant.json"]
+        assert e.read(fd, "grant.json") == before
+        supervisor.spawn.assert_not_called()
+        ctl.os.write.reset_mock()
+        m.setattr(a.Provider, "ticket", staticmethod(lambda end: "0" * 64))
+        assert ctl.main() == 2
+        # The diagnostic uses the evidence module's stderr, never the success channel.
+        ctl.os.write.assert_not_called()
+        assert os.listdir(private) == [] and os.listdir(fd) == ["grant.json"]
+
+
+@pytest.mark.parametrize("stage", sorted(e.FAILURE_STAGES))
+def test_b7_first_error(stage, capfd):
+    from app.v1_denial_process import Refused
+
+    with e.invocation(Refused) as failure:
+        with pytest.raises(OSError), e.boundary("dispatch"), e.boundary(stage):
+            raise OSError("private path and ticket")
+        failure.latch("shutdown", KeyError("private"))
+        failure.report("preflight")
+        assert capfd.readouterr() == ("", f"P6_FAIL {stage} OSError\n")
+    assert len(e.FAILURE_STAGES) == 25
+
+
+def test_b7_classes():
+    from app.v1_denial_process import Refused
+
+    class Sensitive(ValueError):
+        pass
+
+    for cls in (Refused, *e._FAILURE_TYPES, Sensitive):
+        failure = e.Failure(Refused)
+        failure.latch(
+            "ticket", BaseException.__new__(cls) if not issubclass(cls, OSError) else cls()
+        )
+        assert failure.pair == ("ticket", "Exception" if cls is Sensitive else cls.__name__)
+    assert len(e._FAILURE_TYPES) == 12
+
+
+@pytest.mark.parametrize("verb", a.VERBS)
+def test_b7_incident(private, tmp_path, monkeypatch, capfd, verb):
+    from app import v1ctl as ctl
+
+    setup_host(monkeypatch, -1, private)
+    monkeypatch.setattr(ctl.sys, "argv", ["v1ctl", verb])
+
+    def refused(end):
+        with e.boundary("ticket"):
+            raise PermissionError("secret")
+
+    monkeypatch.setattr(a.Provider, "ticket", staticmethod(refused))
+    name = f"failure-{verb}.json"
+    expected = e.encode(
+        {
+            "schema": "p6-failure-v1",
+            "stage": "ticket",
+            "class": "PermissionError",
+            "status": "UNKNOWN",
+            "exit": 2,
+        }
+    )
+    for _ in range(2):
+        assert ctl.main() == 2
+        assert capfd.readouterr() == ("", "P6_FAIL ticket PermissionError\n")
+        assert e.read(private, name) == expected
+        assert e.read(private, name + ".sha256") == f"{e.digest(expected)}  {name}\n".encode()
+        with pytest.raises((ValueError, FileNotFoundError)):
+            e.Journal(private, {}, 1).chain()
+    assert len(os.listdir(private)) == 2
+
+
+@pytest.mark.parametrize("fault", ["sidecar", "partial", "symlink", "sync", "lock"])
+def test_b7_broken_incident(private, tmp_path, monkeypatch, capfd, fault):
+    from app import v1ctl as ctl
+
+    setup_host(monkeypatch, -1, private)
+    monkeypatch.setattr(ctl.sys, "argv", ["v1ctl", "preflight"])
+    a.os.fstat.return_value = Mock(st_mode=0o010600)
+    monkeypatch.setattr(a, "select", Mock())
+    a.select.select.side_effect = RuntimeError("secret")
+    target = tmp_path / "failure-preflight.json"
+    if fault == "sidecar":
+        (tmp_path / "failure-preflight.json.sha256").write_text("prior")
+    if fault == "partial":
+        target.write_bytes(b"{")
+    if fault == "symlink":
+        target.symlink_to(tmp_path / "absent")
+    if fault == "sync":
+        e.os.fsync.side_effect = OSError("private")
+    if fault == "lock":
+        monkeypatch.setattr(e.fcntl, "flock", Mock(side_effect=BlockingIOError))
+    assert ctl.main() == 2
+    assert capfd.readouterr() == ("", "P6_FAIL ticket RuntimeError\n")
+    assert not (tmp_path / "absent").exists()
+    if fault == "partial":
+        assert target.read_bytes() == b"{"
+    if fault in ("sidecar", "lock"):
+        assert not target.exists()
+    if fault == "sync":
+        assert target.exists() and not (tmp_path / "failure-preflight.json.sha256").exists()
+
+
+@pytest.mark.parametrize("case", ["missing", "extra", "type", "stage", "hash"])
+def test_b7_noncanonical_row_never_admits(private, case):
+    row = {
+        "schema": "p6-failure-v1",
+        "stage": "ticket",
+        "class": "ValueError",
+        "exit": 2,
+        "status": "UNKNOWN",
+    }
+    if case == "extra":
+        row["other"] = 0
+    if case == "type":
+        row["exit"] = "2"
+    if case == "stage":
+        row["stage"] = "unknown"
+    name = "failure-preflight.json"
+    raw = e.encode(row)
+    e.create(private, name, raw)
+    if case != "missing":
+        pin = "0" * 64 if case == "hash" else e.digest(raw)
+        e.create(private, name + ".sha256", f"{pin}  {name}\n".encode())
+    with pytest.raises((ValueError, FileNotFoundError)):
+        e.Journal(private, {}, 1).chain()

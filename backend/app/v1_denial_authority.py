@@ -4,9 +4,10 @@ import fcntl
 import os
 import re
 import select
+import stat
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic, sleep, time
@@ -25,6 +26,13 @@ from app.v1_denial_evidence import (
     encode,
     read,
     require,
+    retain_evidence,
+)
+from app.v1_denial_evidence import (
+    boundary as boundary,
+)
+from app.v1_denial_evidence import (
+    invocation as invocation,
 )
 from app.v1_denial_native import PYTHON, ROOT, SPEC, Native, Owner, command, listeners, validate
 from app.v1_denial_process import HOST, MATRIX, PORT, SURFACE
@@ -161,21 +169,48 @@ def transcript(rows: list[Object], *, preflight: bool = False, external: bool = 
 
 class Provider:
     @staticmethod
+    @boundary("ticket")
     def ticket(end: float) -> str:
-        remaining = end - monotonic()
-        require(remaining > 0 and bool(select.select([0], [], [], min(1.0, remaining))[0]))
-        data = os.read(0, 66)
-        require(bool(re.fullmatch(b"[a-f0-9]{64}\\n", data)) and monotonic() < end)
+        # The operator sends exactly one frame and closes the dedicated pipe.
+        require(stat.S_ISFIFO(os.fstat(0).st_mode))
+        data = bytearray()
+        while True:
+            remaining = end - monotonic()
+            require(remaining > 0)
+            try:
+                require(bool(select.select([0], [], [], remaining)[0]))
+                require(monotonic() < end)
+                part = os.read(0, 66 - len(data))
+            except (InterruptedError, BlockingIOError):
+                continue
+            require(monotonic() < end)
+            if not part:
+                break
+            data.extend(part)
+            require(len(data) < 66)
+        require(bool(re.fullmatch(rb"[a-f0-9]{64}\n", data)) and monotonic() < end)
         return data[:-1].decode("ascii")
 
+    @boundary("provider_init")
     def __init__(
-        self, control: int, evidence: int, trust: int, verb: str, start: float, external: str
+        self,
+        control: int,
+        evidence: int,
+        trust: int,
+        verb: str,
+        start: float,
+        external: str,
+        *,
+        check_only: bool = False,
     ):
         self.control, self.trust, self.verb = control, trust, verb
+        require(not check_only or verb == "preflight")
         self.policy = read(trust, "policy.json", trusted=True)
-        require(digest(self.policy) == external)
+        with boundary("ticket"):
+            require(digest(self.policy) == external)
         raw = read(control, "grant.json")
-        self.grant = g = authenticate(self.policy, raw)
+        with boundary("authenticate"):
+            self.grant = g = authenticate(self.policy, raw)
         self.pin = digest(raw)
         self.generation = str(g["generation"])
         self.native = Native(self.generation, lambda: self.active(self.generation))
@@ -189,19 +224,24 @@ class Provider:
         if verb in ("deny-check", "preflight"):
             fcntl.flock(control, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if verb != "preflight":
-            clock = decode(read(control, "clock.json"))
-            self.t0, self.wall = clock["t0"], clock["wall"]
-            require(type(self.t0) is float and type(self.wall) is float)
-            require(encode(clock) == encode(self.state()))
-        require(epoch(g["b4"]["t1"]["observed_utc"]) < self.wall)
-        self.precheck = rec.reference(g)
+            with boundary("clock_check"):
+                clock = decode(read(control, "clock.json"))
+                self.t0, self.wall = clock["t0"], clock["wall"]
+                require(type(self.t0) is float and type(self.wall) is float)
+                require(encode(clock) == encode(self.state()))
+        with boundary("clock_check"):
+            require(epoch(g["b4"]["t1"]["observed_utc"]) < self.wall)
+        with boundary("reference"):
+            self.precheck = rec.reference(g)
         self.native.controls = self.controls
-        self.live = rec.release(g, self.t0 + 180, command, acl)
+        with boundary("release"):
+            self.live = rec.release(g, self.t0 + 180, command, acl)
         self.native.profile = self.live.profile
         self.native.module = self.live.module
         self.native.startup = self.t0 + 45
         self.native.persist = self.persist
-        self.fixtures = rec.fixtures(acl)
+        with boundary("fixtures"):
+            self.fixtures = rec.fixtures(acl)
         self.journal = Journal(
             evidence,
             dict(
@@ -222,11 +262,14 @@ class Provider:
             self.t0,
         )
         if verb == "preflight":
-            require(not self.journal.chain() and set(os.listdir(control)) == {"grant.json"})
-            require("proof" not in os.listdir(evidence))
+            with boundary("journal"):
+                require(not self.journal.chain() and set(os.listdir(control)) == {"grant.json"})
+                require("proof" not in os.listdir(evidence))
             self.controls("passive", self.t0 + 15)
             self.inspect(verb)
-            create(control, "clock.json", encode(self.state()))
+            if not check_only:
+                with boundary("create_clock"):
+                    create(control, "clock.json", encode(self.state()))
         elif verb == "deny-check":
             rows = self.journal.chain()
             transcript(rows, preflight=True)
@@ -237,10 +280,11 @@ class Provider:
         else:
             require(read(control, "spent.json") == encode(self.state()))
 
+    @boundary("controls")
     def controls(self, phase: str, end: float) -> Object:
         if phase != "passive":
             require(self.spent and self.verb == "deny-check" and not self.cancelled)
-        result = rec.controls(self.grant, self.live, end, command, phase)
+        result = rec.controls(self.grant, self.live, end, command, phase, boundary=boundary)
         require(
             not self.cancelled
             and not set(os.listdir(self.control)) & {"stop.json", "fast-stop.json"}
@@ -256,6 +300,7 @@ class Provider:
             boot_id=self.grant["boot_id"],
         )
 
+    @boundary("measure")
     def facts(self, cleanup: bool = False) -> rec.Sample:
         require(os.getuid() == os.geteuid() == 501)
         require(read(self.trust, "policy.json", trusted=True) == self.policy)
@@ -266,7 +311,8 @@ class Provider:
         clock = spent = None
         if self.verb != "preflight" or "clock.json" in names:
             expected.add("clock.json")
-            require(read(self.control, "clock.json") == state)
+            with boundary("clock_check"):
+                require(read(self.control, "clock.json") == state)
             clock = digest(state)
         if self.spent:
             expected.add("spent.json")
@@ -279,9 +325,12 @@ class Provider:
         end = self.t0 + (
             180 if cleanup else 120 if self.spent else 15 if self.verb == "preflight" else 45
         )
-        require(rec.release(self.grant, end, command, acl) == self.live)
-        require(rec.fixtures(acl) == self.fixtures)
-        rows = listeners(end)
+        with boundary("release"):
+            require(rec.release(self.grant, end, command, acl) == self.live)
+        with boundary("fixtures"):
+            require(rec.fixtures(acl) == self.fixtures)
+        with boundary("lsof"):
+            rows = listeners(end)
         if rows and self.verb == "deny-check":
             if self.proof is None or self.native.owner is None:
                 raise ValueError("unattributed listener")
@@ -289,12 +338,18 @@ class Provider:
             require(rows[0][0] == self.native.owner.pid)
         sample = rec.measure(self.grant, self.live, clock, spent, end, command, len(rows))
         rec.validate(sample, int(monotonic() * 1e9), int(time() * 1000))
+        # Selfcheck never persists a sample for verify_samples to revalidate.
+        require(sample.generation == self.generation and sample.boot_id == self.grant["boot_id"])
+        require(sample.build == self.live.build)
+        require(sample.profile_sha256 == self.grant["profile_sha256"])
+        require(sample.clock_sha256 == clock and sample.spent_sha256 == spent)
         self.check_time(sample)
-        if self.sleep_base is None:
-            self.sleep_base = sample.sleep_ns
-        require(abs(sample.sleep_ns - self.sleep_base) < 1_000_000_000)
-        require(abs(time() - self.wall - (monotonic() - self.t0)) < 1)
-        require(monotonic() < end)
+        with boundary("clock_check"):
+            if self.sleep_base is None:
+                self.sleep_base = sample.sleep_ns
+            require(abs(sample.sleep_ns - self.sleep_base) < 1_000_000_000)
+            require(abs(time() - self.wall - (monotonic() - self.t0)) < 1)
+            require(monotonic() < end)
         if not cleanup:
             require(
                 not self.cancelled
@@ -302,12 +357,14 @@ class Provider:
             )
         return sample
 
+    @boundary("clock_check")
     def check_time(self, s: rec.Sample) -> None:
         require(s.precheck_sha256 == self.precheck.stdout_sha256)
         require(s.precheck_offset_us == self.precheck.offset_us)
         elapsed = s.sample_monotonic_ns / 1e9 - self.t0
         require(elapsed >= 0 and abs(s.utc_ms / 1000 - self.wall - elapsed) < 1)
 
+    @boundary("record")
     def persist(self, proof: Object) -> None:
         require(self.proof is None and self.spent and self.active(self.generation))
         require(monotonic() < proof["challenge"]["end"])
@@ -374,6 +431,7 @@ class Provider:
                 (s.processes, s.listeners) == ((0, 0), (0, 0), (1, 0), (1, 1), (1, 1), (0, 0))[i]
             )
 
+    @boundary("inspect")
     def inspect(self, verb: str) -> "Seal":
         from app.v1ctl import Seal
 
@@ -393,7 +451,8 @@ class Provider:
             )
             require(obs.processes == obs.listeners == 0 and obs.spent_sha256 is None)
             require("spent.json" not in os.listdir(self.control))
-            require(not listeners(self.t0 + (15 if verb == "preflight" else 45)))
+            with boundary("lsof"):
+                require(not listeners(self.t0 + (15 if verb == "preflight" else 45)))
         if cleanup and self.verb == verb:
             require(monotonic() < min(expires, self.t0 + (165 if verb == "stop" else 180)))
         if (
@@ -435,6 +494,7 @@ class Provider:
             self.cleanup[verb] = seal
         return seal
 
+    @boundary("consume")
     def consume_attempt(self, generation: str) -> bool:
         require(generation == self.generation and self.verb == "deny-check")
         self.inspect("deny-check")
@@ -462,6 +522,7 @@ class Provider:
         require(generation == self.generation)
         return self.native
 
+    @boundary("probes")
     def probe(self, index: int) -> None:
         if index == 0:
             self.journal.save("serving", dict(sample=self.facts().data()))
@@ -481,6 +542,7 @@ class Provider:
             ),
         )
 
+    @boundary("record")
     def stage(self, stage: str, phase: str) -> None:
         if stage == "probes" and phase == "after":
             self.journal.save("served", dict(sample=self.facts().data()))
@@ -488,6 +550,7 @@ class Provider:
         if phase == "after" and stage in ("admission", "probes"):
             self.journal.append(self.verb, stage, "summary", "PASS")
 
+    @boundary("record")
     def record(self, verb: str, outcome: str, elapsed_ms: int) -> bool:
         if outcome != "PASS":
             self.journal.append(verb, "shutdown", "after", "UNKNOWN")
@@ -532,16 +595,31 @@ class Provider:
 
 
 @contextmanager
-def installed(verb: str) -> Iterator[Provider]:
-    start = monotonic()
-    require(
-        sys.platform == "darwin"
-        and os.uname().machine == "arm64"
-        and sys.executable == PYTHON
-        and sys.flags.isolated == sys.flags.no_site == sys.flags.dont_write_bytecode == 1
-        and os.getcwd() == ROOT
-    )
-    require(__file__ == ROOT + "/lib/product/app/v1_denial_authority.py")
-    require(os.getuid() == os.geteuid() == 501 and verb in VERBS)
-    with directory(CONTROL) as c, directory(EVIDENCE) as e, directory(TRUST, trusted=True) as t:
-        yield Provider(c, e, t, verb, start, Provider.ticket(start + 1))
+def _prepare(verb: str, *, check_only: bool) -> Iterator[Provider]:
+    with boundary("installed"):
+        start = monotonic()
+        require(
+            sys.platform == "darwin"
+            and os.uname().machine == "arm64"
+            and sys.executable == PYTHON
+            and sys.flags.isolated == sys.flags.no_site == sys.flags.dont_write_bytecode == 1
+            and os.getcwd() == ROOT
+        )
+        require(__file__ == ROOT + "/lib/product/app/v1_denial_authority.py")
+        require(os.getuid() == os.geteuid() == 501 and verb in VERBS)
+    with boundary("directories"), directory(CONTROL) as c, directory(EVIDENCE) as e:
+        if not check_only:
+            retain_evidence(e)
+        with directory(TRUST, trusted=True) as t:
+            yield Provider(c, e, t, verb, start, Provider.ticket(start + 1), check_only=check_only)
+
+
+def installed(verb: str) -> AbstractContextManager[Provider]:
+    return _prepare(verb, check_only=False)
+
+
+def selfcheck() -> None:
+    from app.v1ctl import check_preflight
+
+    with _prepare("preflight", check_only=True) as provider:
+        check_preflight(provider)
