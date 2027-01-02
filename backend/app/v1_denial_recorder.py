@@ -1,5 +1,6 @@
 """Synchronous controller measurements. No worker, network clock or fallback."""
 
+import ctypes
 import ipaddress
 import json
 import os
@@ -7,6 +8,8 @@ import plistlib
 import re
 import socket
 import stat
+import struct
+import sys
 import unicodedata
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -107,14 +110,38 @@ def inventory(g: Data, acl: Callable[[int], None]) -> tuple[bytes, str]:
     return selected[PROFILE], sha256(selected[MODULE]).hexdigest()
 
 
+def _volume(end: float, cmd: Command) -> str:
+    root = ROOT.lstat()
+    ensure(stat.S_ISDIR(root.st_mode) and root.st_uid == 501)
+    ensure(ROOT.parent.lstat().st_dev == root.st_dev)
+    header, row = cmd(end, "/bin/df", "-P", str(ROOT)).splitlines()
+    ensure(header.startswith("Filesystem") and header.endswith("Mounted on"))
+    device, blocks, used, available, capacity, mount = row.split(None, 5)
+    ensure(bool(re.fullmatch(r"/dev/disk[0-9]+s[0-9]+", device)))
+    ensure(all(re.fullmatch("[0-9]+", value) for value in (blocks, used, available)))
+    ensure(bool(re.fullmatch("[0-9]+%", capacity)) and mount.startswith("/"))
+    raw = cmd(end, "/usr/sbin/diskutil", "info", "-plist", device)
+    info = plistlib.loads(raw.encode())
+    ensure(isinstance(info, dict) and info["DeviceNode"] == device and info["MountPoint"] == mount)
+    volume = info["VolumeUUID"]
+    if not isinstance(volume, str) or not re.fullmatch(
+        "[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}", volume
+    ):
+        raise ValueError("invalid volume identity")
+    # APFS firmlinks need device equality, not a lexical mount prefix.
+    mounted = Path(mount).lstat()
+    ensure(stat.S_ISDIR(mounted.st_mode) and mounted.st_dev == root.st_dev)
+    ensure(stable(root) == stable(ROOT.lstat()))
+    return volume
+
+
 def release(g: Data, end: float, cmd: Command, acl: Callable[[int], None]) -> Release:
     profile, module = inventory(g, acl)
     ensure(cmd(end, "/usr/sbin/sysctl", "-n", "kern.bootsessionuuid").strip() == g["boot_id"])
     host = cmd(end, "/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice")
     ids = re.findall(r'"IOPlatformUUID" = "([^"]+)"', host)
     ensure(len(ids) == 1 and sha256(ids[0].encode()).hexdigest() == g["host_id"])
-    info = plistlib.loads(cmd(end, "/usr/sbin/diskutil", "info", "-plist", str(ROOT)).encode())
-    ensure(info["VolumeUUID"] == g["volume_id"])
+    ensure(_volume(end, cmd) == g["volume_id"])
     build = cmd(end, "/usr/bin/sw_vers", "-buildVersion").strip()
     ensure(bool(re.fullmatch("[A-Za-z0-9]+", build)))
     return Release(profile, module, build)
@@ -253,59 +280,101 @@ def path_classes(profile: bytes, custody: list[Data], product: list[Data]) -> st
     ).hexdigest()
 
 
-def survey(raw: str) -> None:
-    """Darwin numeric TCP table. Neither a partial view nor an unknown format is free."""
-    ensure(raw.endswith("\n") and len(raw) < 4_000_000)
-    title, header, *rows = raw.splitlines()
-    ensure(title.strip() == "Active Internet connections (including servers)")
-    ensure(header.split() == "Proto Recv-Q Send-Q Local Address Foreign Address (state)".split())
-    families: set[str] = set()
-    for line in rows:
-        proto, rx, tx, local, foreign, state = line.split()
-        ensure(proto in ("tcp4", "tcp6", "tcp46") and rx.isdecimal() and tx.isdecimal())
-        families.update(proto[3:])
-        ensure(
-            state
-            in {
-                "LISTEN",
-                "CLOSED",
-                "SYN_SENT",
-                "SYN_RCVD",
-                "ESTABLISHED",
-                "CLOSE_WAIT",
-                "FIN_WAIT_1",
-                "CLOSING",
-                "LAST_ACK",
-                "FIN_WAIT_2",
-                "TIME_WAIT",
-            }
-        )
-        for endpoint in (local, foreign):
-            host, sep, port = endpoint.rpartition(".")
-            ensure(bool(sep) and (port == "*" or (port.isdecimal() and int(port) <= 65535)))
-            if host != "*":
-                address = ipaddress.ip_address(host)
-                ensure(str(address.version) in proto[3:])
-        number = local.rsplit(".", 1)[1]
-        ensure(number.isdecimal() and int(number) > 0)
-        ensure(int(number) != 18765 and (state != "LISTEN" or int(number) not in PORTS))
-    ensure(families == {"4", "6"})
+def _listeners(raw: str) -> set[int]:
+    """Strict lsof -Fpfn groups. Every PID needs at least one complete fd/name pair."""
+    ensure(0 < len(raw) < 4_000_000 and raw.endswith("\n"))
+    ports: set[int] = set()
+    group = complete = pending = False
+    for line in raw[:-1].split("\n"):
+        if re.fullmatch(r"p[1-9][0-9]*", line):
+            ensure(not pending and (not group or complete))
+            group, complete = True, False
+        elif re.fullmatch(r"f[0-9]+[urw]?", line):
+            ensure(group and not pending)
+            pending = True
+        else:
+            ensure(pending and line.startswith("n"))
+            host, sep, number = line[1:].rpartition(":")
+            ensure(sep == ":" and bool(re.fullmatch("[0-9]{1,5}", number)))
+            if host.startswith("[") and host.endswith("]"):
+                ensure(bool(re.fullmatch(r"[0-9A-Fa-f:.]+(?:%[A-Za-z0-9_.-]+)?", host[1:-1])))
+                ipaddress.IPv6Address(host[1:-1])
+            elif host != "*":
+                ipaddress.IPv4Address(host)
+            port = int(number)
+            ensure(0 < port <= 65535 and port not in PORTS)
+            ports.add(port)
+            complete, pending = True, False
+    ensure(complete and not pending and bool(ports))
+    return ports
 
 
-def vacancy() -> None:
-    """Hold both binds simultaneously, then release both before the challenge."""
-    with (
-        socket.socket(socket.AF_INET, socket.SOCK_STREAM) as v4,
-        socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as v6,
-    ):
-        v6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-        ensure(v6.getsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY) == 1)
-        for sock, family, host in ((v4, socket.AF_INET, "127.0.0.1"), (v6, socket.AF_INET6, "::1")):
-            ensure(sock.family == family and not sock.get_inheritable())
-            for option in (socket.SO_REUSEADDR, socket.SO_REUSEPORT):
-                ensure(sock.getsockopt(socket.SOL_SOCKET, option) == 0)
-            sock.bind((host, 18765))
-            ensure(sock.getsockname()[:2] == (host, 18765))
+def _tcp_snapshot() -> bytes:
+    ensure(sys.platform == "darwin" and os.uname().machine == "arm64")
+    ensure(ctypes.sizeof(ctypes.c_void_p) == 8 and os.getuid() == os.geteuid() == 501)
+    read = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True).sysctlbyname
+    read.argtypes = [
+        ctypes.c_char_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_size_t),
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+    ]
+    read.restype = ctypes.c_int
+    buffer = ctypes.create_string_buffer(4_000_000)
+    size = ctypes.c_size_t(len(buffer))
+    ensure(read(b"net.inet.tcp.pcblist64", buffer, ctypes.byref(size), None, 0) == 0)
+    ensure(48 < size.value < len(buffer))
+    return ctypes.string_at(buffer, size.value)
+
+
+def survey(data: bytes, visible: set[int]) -> None:
+    """Darwin arm64 26C91. The xinpgen count can exceed the caller's visible rows."""
+    envelope = struct.Struct("<IIQQ")
+    stride = 472  # xtcpcb64, pack(4)
+    ensure(48 + stride <= len(data) < 4_000_000)
+    head = envelope.unpack_from(data)
+    ensure(head[0] == 24 and head == envelope.unpack_from(data, len(data) - 24))
+    count, remainder = divmod(len(data) - 48, stride)
+    ensure(remainder == 0 and 0 < count <= head[1])
+    families = 0
+    listeners: set[int] = set()
+    for offset in range(24, len(data) - 24, stride):
+        ensure(struct.unpack_from("<I", data, offset)[0] == stride)
+        port = struct.unpack_from(">H", data, offset + 22)[0]  # inp_lport, network order
+        flags = data[offset + 96]
+        state = struct.unpack_from("<i", data, offset + 292)[0]
+        ensure(flags in (1, 2, 3) and 0 <= state <= 10 and port != 18765)
+        families |= flags
+        if state == 1:  # TCPS_LISTEN
+            protocol, family = struct.unpack_from("<ii", data, offset + 176)
+            ensure(protocol == 6 and family in (2, 30))
+            ensure(port > 0 and port not in PORTS)
+            listeners.add(port)
+    ensure(families == 3 and bool(visible) and visible <= listeners)
+
+
+def vacancy(end: float) -> None:
+    """Close each exclusive loopback pair before advancing. Never listen."""
+    for port in PORTS:
+        ensure(monotonic_ns() < end * 1e9)
+        with (
+            socket.socket(socket.AF_INET, socket.SOCK_STREAM) as v4,
+            socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as v6,
+        ):
+            v6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            ensure(v6.getsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY) == 1)
+            for sock, family, host in (
+                (v4, socket.AF_INET, "127.0.0.1"),
+                (v6, socket.AF_INET6, "::1"),
+            ):
+                ensure(sock.family == family and not sock.get_inheritable())
+                for option in (socket.SO_REUSEADDR, socket.SO_REUSEPORT):
+                    ensure(sock.getsockopt(socket.SOL_SOCKET, option) == 0)
+                ensure(monotonic_ns() < end * 1e9)
+                sock.bind((host, port))
+                ensure(sock.getsockname()[:2] == (host, port))
+        ensure(monotonic_ns() < end * 1e9)
 
 
 def controls(g: Data, live: Release, end: float, cmd: Command, phase: str = "passive") -> Data:
@@ -314,9 +383,15 @@ def controls(g: Data, live: Release, end: float, cmd: Command, phase: str = "pas
     ensure(phase in ("passive", "before", "after"))
     start = monotonic_ns()
     ensure(start < end * 1e9)
+    ensure(live.build == "26C91")
     if phase != "passive":
-        vacancy()
-    survey(cmd(end, "/usr/sbin/netstat", "-an", "-p", "tcp"))
+        vacancy(end)
+    limit = min(end, monotonic_ns() / 1e9 + 1.0)
+    ensure(monotonic_ns() < limit * 1e9)
+    visible = _listeners(cmd(limit, "/usr/sbin/lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpfn"))
+    ensure(monotonic_ns() < limit * 1e9)
+    survey(_tcp_snapshot(), visible)
+    ensure(monotonic_ns() < limit * 1e9)
     finish = monotonic_ns()
     ensure(start <= finish < end * 1e9)
     return dict(

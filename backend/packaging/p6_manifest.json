@@ -72,7 +72,7 @@
       "source": "app/v1_denial_evidence.py",
       "destination": "lib/product/app/v1_denial_evidence.py",
       "mode": "0444",
-      "sha256": "feedc000eac6a1d0e8c69bcb767f29c8c80c673ab6337d3795b87fc4adc627a7"
+      "sha256": "25427238ec99c4855440ea9a6bd69ded449640cc413cac6d7f319c8e4471ae95"
     },
     {
       "source": "app/v1_denial_native.py",
@@ -84,7 +84,7 @@
       "source": "app/v1_denial_recorder.py",
       "destination": "lib/product/app/v1_denial_recorder.py",
       "mode": "0444",
-      "sha256": "fba702c01eaffc611ccd850bbb5a9a804ce7b76a5082891815cb4bb00e05cecc"
+      "sha256": "9249919a97d0dcaae83330f815bd7b28d7f410cb7fde07d15553858703de544d"
     },
     {
       "source": "app/v1_denial_canary.py",
